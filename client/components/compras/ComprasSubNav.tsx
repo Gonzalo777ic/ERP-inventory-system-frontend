@@ -31,6 +31,7 @@ const LINKS = [
     icon: PackageCheck,
     end: false,
   },
+  { to: "/compras/requerimientos", label: "Requerimientos", icon: ClipboardList, end: false },
   { to: "/suppliers", label: "Proveedores", icon: Users, end: false },
   { to: "/compras/configuracion", label: "Configuración", icon: Settings, end: false },
 ] as const;

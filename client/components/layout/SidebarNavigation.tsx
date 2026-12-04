@@ -50,6 +50,7 @@ export const SidebarNavigation: React.FC = () => {
                     { to: "/purchases/orders", label: isSupplier ? "Mis pedidos" : "Órdenes de compra", icon: <ClipboardList className="h-4 w-4" /> },
                     ...(!isSupplier ? [
                         { to: "/purchases/receipts", label: "Recepciones", icon: <PackageCheck className="h-4 w-4" /> },
+                        { to: "/compras/requerimientos", label: "Requerimientos", icon: <ClipboardList className="h-4 w-4" /> },
                         { to: "/suppliers", label: "Proveedores", icon: <Users className="h-4 w-4" /> },
                         { to: "/compras/configuracion", label: "Configuración", icon: <Settings className="h-4 w-4" /> },
                     ] : []),
