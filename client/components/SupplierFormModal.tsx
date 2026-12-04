@@ -17,6 +17,7 @@ import {
     lookupDni,
     lookupRuc,
     readSupplierError,
+    rucFormPatch,
     updateSupplier,
 } from "../api/services/supplier";
 import { PurchasingService } from "../api/services/purchasing";
@@ -81,38 +82,37 @@ function fromSupplier(supplier: Supplier): SupplierFormValues {
 const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, onClose, supplierToEdit }) => {
     const queryClient = useQueryClient();
     const isEditing = !!supplierToEdit;
-    const [step, setStep] = useState<"document" | "profile">(isEditing ? "profile" : "document");
+    const [step, setStep] = useState<"document" | "profile">("document");
     const [kind, setKind] = useState("");
     const [number, setNumber] = useState("");
+    const [seed, setSeed] = useState<SupplierFormValues | null>(null);
+    const [registryNote, setRegistryNote] = useState("");
 
     const referenceQuery = useQuery({ queryKey: ["purchasing-catalog"], queryFn: PurchasingService.reference, enabled: isOpen });
     const vouchersQuery = useQuery({ queryKey: ["purchase-vouchers"], queryFn: PurchasingService.voucherTypes, enabled: isOpen });
     const termsQuery = useQuery({ queryKey: ["purchase-terms"], queryFn: PurchasingService.paymentTerms, enabled: isOpen });
     const taxesQuery = useQuery({ queryKey: ["tax-rates"], queryFn: TaxRateService.getAll, enabled: isOpen });
 
-    const form = useForm<SupplierFormValues>({
-        resolver: zodResolver(SupplierSchema),
-        defaultValues: emptyForm(),
-    });
-
     useEffect(() => {
         if (!isOpen) return;
+        setKind("");
+        setNumber("");
+        setRegistryNote("");
         if (supplierToEdit) {
-            form.reset(fromSupplier(supplierToEdit));
+            setSeed(fromSupplier(supplierToEdit));
             setStep("profile");
         } else {
-            form.reset(emptyForm());
-            setKind("");
-            setNumber("");
+            setSeed(null);
             setStep("document");
         }
-    }, [isOpen, supplierToEdit, form]);
+    }, [isOpen, supplierToEdit]);
 
     const digits = number.replace(/\D/g, "");
     const canLookup = kind === "RUC_20" || kind === "RUC_10" || kind === "DNI";
 
-    const openProfile = (patch: Partial<SupplierFormValues>) => {
-        form.reset({ ...emptyForm(), documentKind: kind, taxId: digits || number, ...patch });
+    const openProfile = (patch: Partial<SupplierFormValues>, note = "") => {
+        setSeed({ ...emptyForm(), documentKind: kind, taxId: digits || number.trim(), ...patch });
+        setRegistryNote(note);
         setStep("profile");
     };
 
@@ -123,27 +123,17 @@ const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, onClose, 
         },
         onSuccess: (result) => {
             if (result.kind === "ruc") {
-                const found = result.ruc;
-                openProfile({
-                    taxId: found.number,
-                    name: found.name,
-                    address: found.address ?? "",
-                    countryCode: found.countryCode ?? "",
-                    streetType: found.streetType ?? "",
-                    streetName: found.streetName ?? "",
-                    streetNumber: found.streetNumber ?? "",
-                    apartment: found.apartment ?? "",
-                    district: found.district ?? "",
-                });
-                const status = [found.status, found.condition].filter(Boolean).join(" · ");
-                toast.success(status ? `${found.name} (${status})` : found.name);
+                const found = rucFormPatch(result.ruc, kind);
+                const { registryNote: note, ...patch } = found;
+                openProfile(patch, note);
+                toast.success(note ? `${found.name} (${note})` : found.name);
                 return;
             }
             openProfile({
                 taxId: result.dni.number,
                 name: result.dni.name,
                 contactName: result.dni.name,
-                countryCode: result.dni.countryCode ?? "",
+                countryCode: result.dni.countryCode || "PE",
             });
             toast.success(result.dni.name);
         },
@@ -224,30 +214,73 @@ const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, onClose, 
                             </Button>
                         </DialogFooter>
                     </div>
-                ) : (
-                    <form className="grid gap-4 py-2" onSubmit={form.handleSubmit((data) => save.mutate(data))}>
-                        <SupplierProfileFields
-                            form={form}
-                            reference={referenceQuery.data}
-                            vouchers={vouchersQuery.data ?? []}
-                            terms={termsQuery.data ?? []}
-                            taxes={taxesQuery.data ?? []}
-                        />
-                        <DialogFooter>
-                            {!isEditing && (
-                                <Button type="button" variant="outline" onClick={() => setStep("document")}>Volver</Button>
-                            )}
-                            <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
-                            <Button type="submit" disabled={save.isPending}>
-                                {save.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                                {isEditing ? "Guardar cambios" : "Crear proveedor"}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                )}
+                ) : seed ? (
+                    <SupplierProfileForm
+                        key={`${seed.taxId}-${seed.name}`}
+                        seed={seed}
+                        registryNote={registryNote}
+                        isEditing={isEditing}
+                        saving={save.isPending}
+                        reference={referenceQuery.data}
+                        vouchers={vouchersQuery.data ?? []}
+                        terms={termsQuery.data ?? []}
+                        taxes={taxesQuery.data ?? []}
+                        onBack={() => setStep("document")}
+                        onClose={onClose}
+                        onSubmit={(data) => save.mutate(data)}
+                    />
+                ) : null}
             </DialogContent>
         </Dialog>
     );
 };
+
+function SupplierProfileForm({
+    seed,
+    registryNote,
+    isEditing,
+    saving,
+    reference,
+    vouchers,
+    terms,
+    taxes,
+    onBack,
+    onClose,
+    onSubmit,
+}: {
+    seed: SupplierFormValues;
+    registryNote: string;
+    isEditing: boolean;
+    saving: boolean;
+    reference: React.ComponentProps<typeof SupplierProfileFields>["reference"];
+    vouchers: React.ComponentProps<typeof SupplierProfileFields>["vouchers"];
+    terms: React.ComponentProps<typeof SupplierProfileFields>["terms"];
+    taxes: React.ComponentProps<typeof SupplierProfileFields>["taxes"];
+    onBack: () => void;
+    onClose: () => void;
+    onSubmit: (data: SupplierFormValues) => void;
+}) {
+    const form = useForm<SupplierFormValues>({
+        resolver: zodResolver(SupplierSchema),
+        defaultValues: seed,
+    });
+
+    return (
+        <form className="grid gap-4 py-2" onSubmit={form.handleSubmit(onSubmit)}>
+            {registryNote ? <p className="text-sm text-muted-foreground">Padrón: {registryNote}</p> : null}
+            <SupplierProfileFields form={form} reference={reference} vouchers={vouchers} terms={terms} taxes={taxes} />
+            <DialogFooter>
+                {!isEditing && (
+                    <Button type="button" variant="outline" onClick={onBack}>Volver</Button>
+                )}
+                <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
+                <Button type="submit" disabled={saving}>
+                    {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                    {isEditing ? "Guardar cambios" : "Crear proveedor"}
+                </Button>
+            </DialogFooter>
+        </form>
+    );
+}
 
 export default SupplierFormModal;
