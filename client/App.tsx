@@ -42,6 +42,7 @@ import PurchaseReceiptPage from "./pages/purchases/PurchaseReceiptPage";
 import PurchaseSettingsPage from "./pages/purchases/PurchaseSettingsPage";
 import RequirementsPage from "./pages/purchases/RequirementsPage";
 import BusinessUnitsPage from "./pages/purchases/BusinessUnitsPage";
+import PurchaseOrderPrintPage from "./pages/purchases/PurchaseOrderPrintPage";
 import QuotationCompare from "./pages/QuotationCompare";
 import Quotations from "./pages/Quotations";
 import Promotions from "./pages/Promotions";
@@ -138,12 +139,14 @@ const AppContent = () => {
                 <Route path="/inventory/products/bulk-attributes" element={<BulkAttributeManagerPage />} />
                 <Route path="/compras" element={<ComprasHub />} />
                 <Route path="/compras/ordenes" element={<PurchaseOrdersPage />} />
+                <Route path="/compras/ordenes/:orderId/imprimir" element={<PurchaseOrderPrintPage />} />
                 <Route path="/compras/recepciones" element={<PurchaseReceiptPage />} />
                 <Route path="/compras/configuracion" element={<PurchaseSettingsPage />} />
                 <Route path="/compras/requerimientos" element={<RequirementsPage />} />
                 <Route path="/compras/unidades-negocio" element={<BusinessUnitsPage />} />
                 <Route path="/purchases" element={<Purchases />} />
                 <Route path="/purchases/orders" element={<PurchaseOrdersPage />} />
+                <Route path="/purchases/orders/:orderId/print" element={<PurchaseOrderPrintPage />} />
                 <Route
                   path="/purchases/orders/:orderId/receive"
                   element={<PurchaseReceiptPage />}

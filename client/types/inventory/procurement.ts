@@ -15,8 +15,10 @@ export type BadgeSemantic =
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   BORRADOR: "Borrador",
+  PENDIENTE_APROBACION: "Pendiente de aprobación",
   PENDIENTE: "Enviado",
   CONFIRMADO: "Confirmado",
+  PARCIAL: "Recepción parcial",
   RECHAZADO: "Rechazado",
   COMPLETO: "Recibido",
   CANCELADO: "Cancelado",
@@ -24,8 +26,10 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
 
 export const ORDER_STATUS_BADGE: Record<OrderStatus, BadgeSemantic> = {
   BORRADOR: "neutral",
+  PENDIENTE_APROBACION: "warning",
   PENDIENTE: "info",
   CONFIRMADO: "warning",
+  PARCIAL: "info",
   RECHAZADO: "danger",
   COMPLETO: "success",
   CANCELADO: "secondary",

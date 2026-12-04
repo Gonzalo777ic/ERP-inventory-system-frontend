@@ -79,8 +79,8 @@ const PurchaseOrdersPage: React.FC = () => {
   });
 
   const statusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: number; status: OrderStatus }) =>
-      updateOrderStatus(id, status),
+    mutationFn: ({ id, currentStatus, nextStatus }: { id: number; currentStatus: OrderStatus; nextStatus: OrderStatus }) =>
+      updateOrderStatus(id, currentStatus, nextStatus),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ORDERS_QUERY });
       queryClient.invalidateQueries({ queryKey: ["procurement-pipeline"] });
@@ -107,7 +107,7 @@ const PurchaseOrdersPage: React.FC = () => {
   const active = useMemo(
     () =>
       orders.filter((o) =>
-        ["BORRADOR", "PENDIENTE", "CONFIRMADO"].includes(o.status),
+        ["BORRADOR", "PENDIENTE_APROBACION", "PENDIENTE", "CONFIRMADO", "PARCIAL"].includes(o.status),
       ),
     [orders],
   );
@@ -191,7 +191,7 @@ const PurchaseOrdersPage: React.FC = () => {
             isSupplier={isSupplier}
             busy={statusMutation.isPending}
             onView={openView}
-            onStatus={(id, status) => statusMutation.mutate({ id, status })}
+            onStatus={(id, currentStatus, nextStatus) => statusMutation.mutate({ id, currentStatus, nextStatus })}
             onCancel={(id) => setCancelId(id)}
             onReceive={(id) => navigate(`/purchases/orders/${id}/receive`)}
           />
@@ -280,7 +280,7 @@ function OrdersTable({
   isSupplier: boolean;
   busy: boolean;
   onView: (id: number, editable: boolean) => void;
-  onStatus: (id: number, status: OrderStatus) => void;
+  onStatus: (id: number, currentStatus: OrderStatus, nextStatus: OrderStatus) => void;
   onCancel: (id: number) => void;
   onReceive: (id: number) => void;
 }) {
@@ -333,7 +333,7 @@ function OrdersTable({
                         <Button
                           size="sm"
                           disabled={busy}
-                          onClick={() => onStatus(order.id, "CONFIRMADO")}
+                          onClick={() => onStatus(order.id, order.status, "CONFIRMADO")}
                         >
                           <ThumbsUp className="h-4 w-4 mr-1" />
                           Aceptar
@@ -342,8 +342,20 @@ function OrdersTable({
                           size="sm"
                           variant="destructive"
                           disabled={busy}
-                          onClick={() => onStatus(order.id, "RECHAZADO")}
+                          onClick={() => onStatus(order.id, order.status, "RECHAZADO")}
                         >
+                          <Ban className="h-4 w-4 mr-1" />
+                          Rechazar
+                        </Button>
+                      </>
+                    )}
+                    {!isSupplier && order.status === "PENDIENTE_APROBACION" && (
+                      <>
+                        <Button size="sm" disabled={busy} onClick={() => onStatus(order.id, order.status, "CONFIRMADO")}>
+                          <ThumbsUp className="h-4 w-4 mr-1" />
+                          Aprobar
+                        </Button>
+                        <Button size="sm" variant="destructive" disabled={busy} onClick={() => onStatus(order.id, order.status, "RECHAZADO")}>
                           <Ban className="h-4 w-4 mr-1" />
                           Rechazar
                         </Button>
@@ -353,7 +365,7 @@ function OrdersTable({
                       <Button
                         size="sm"
                         disabled={busy}
-                        onClick={() => onStatus(order.id, "PENDIENTE")}
+                        onClick={() => onStatus(order.id, order.status, "PENDIENTE")}
                       >
                         <Send className="h-4 w-4 mr-1" />
                         Enviar

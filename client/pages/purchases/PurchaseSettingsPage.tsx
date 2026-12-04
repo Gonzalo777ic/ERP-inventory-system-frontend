@@ -38,6 +38,13 @@ export default function PurchaseSettingsPage() {
         create={PurchasingService.openTerm}
         retire={PurchasingService.retireTerm}
       />
+      <CatalogTable
+        title="Condiciones de recepción"
+        queryKey="purchase-receipt-conditions"
+        load={PurchasingService.receiptConditions}
+        create={PurchasingService.openReceiptCondition}
+        retire={PurchasingService.retireReceiptCondition}
+      />
     </div>
   );
 }

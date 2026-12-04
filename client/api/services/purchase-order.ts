@@ -1,44 +1,133 @@
-import { ProcurementService } from "./procurement";
-import type {
-  OrderStatus,
-  PurchaseOrder,
-  PurchaseOrderPayload,
-} from "../../types/index";
+import axios from "axios";
+import { http } from "../http";
+import type { PurchaseOrder, PurchaseOrderPayload, OrderStatus } from "../../types";
+import type { Supplier } from "../../types";
+import type { Product } from "../../types";
 
-/** Thin adapters over ProcurementService for form / page imports. */
+const base = "/procurement/purchase-orders";
 
-export const getPurchaseOrders = async (params?: {
-  filterSupplierId?: number;
-}): Promise<PurchaseOrder[]> =>
-  ProcurementService.listOrders(params?.filterSupplierId);
+type MoneyWire = { amount: number; currency: string };
+type DetailWire = {
+  id: number; productId: number; productName: string; quantity: number; receivedQuantity: number;
+  residualQuantity: number; unitCost: MoneyWire; leadTimeDays?: number | null; promisedDeliveryDate?: string | null;
+};
+type OrderWire = {
+  id: number; legalEntityId: number; supplierId: number; supplierName: string; orderDate: string; deliveryDate: string;
+  orderType: string; orderSubtype: string; businessUnitId: number; receiptWarehouseId: number; receptionMethod: string;
+  receiptConditionId: number; voucherTypeId: number; paymentTermId: number; taxRateId: number; contact?: string | null;
+  phone?: string | null; deliveryTimeLabel?: string | null; language?: string | null; reference?: string | null;
+  economicConditions?: string | null; supplierAddress?: string | null; receiptAddress?: string | null; observations?: string | null;
+  totalAmount: MoneyWire; status: OrderStatus; lines: DetailWire[];
+};
 
-export const getPurchaseOrderById = async (
-  id: number,
-): Promise<PurchaseOrder> => ProcurementService.getOrder(id);
+function supplierStub(id: number, name: string): Supplier {
+  return { id, name, taxId: "", email: null, phone: null, address: null, contactName: null, countryCode: null, documentKind: null, standing: null, specialCode: null, mtcAuthorization: null, voucherTypeId: null, currencyCode: null, paymentTermId: null, taxRateId: null, streetType: null, streetName: null, streetNumber: null, apartment: null, district: null };
+}
 
-export const createPurchaseOrder = async (
-  payload: PurchaseOrderPayload,
-): Promise<PurchaseOrder> => ProcurementService.createOrder(payload);
+function productStub(id: number, name: string): Product {
+  return { id, sku: "", name, brandId: 0, categoryId: 0, unitOfMeasureId: 0, price: 0, minStockThreshold: 0 };
+}
 
-export const updatePurchaseOrder = async (
-  id: number,
-  payload: PurchaseOrderPayload,
-): Promise<PurchaseOrder> => ProcurementService.updateOrder(id, payload);
+function mapOrder(raw: OrderWire): PurchaseOrder {
+  return {
+    id: raw.id,
+    legalEntityId: raw.legalEntityId,
+    supplier: supplierStub(raw.supplierId, raw.supplierName),
+    orderDate: raw.orderDate,
+    deliveryDate: raw.deliveryDate,
+    orderType: raw.orderType,
+    orderSubtype: raw.orderSubtype,
+    businessUnitId: raw.businessUnitId,
+    receiptWarehouseId: raw.receiptWarehouseId,
+    receptionMethod: raw.receptionMethod,
+    receiptConditionId: raw.receiptConditionId,
+    voucherTypeId: raw.voucherTypeId,
+    paymentTermId: raw.paymentTermId,
+    taxRateId: raw.taxRateId,
+    contact: raw.contact ?? null,
+    phone: raw.phone ?? null,
+    deliveryTimeLabel: raw.deliveryTimeLabel ?? null,
+    language: raw.language ?? null,
+    reference: raw.reference ?? null,
+    economicConditions: raw.economicConditions ?? null,
+    supplierAddress: raw.supplierAddress ?? null,
+    receiptAddress: raw.receiptAddress ?? null,
+    observations: raw.observations ?? null,
+    totalAmount: raw.totalAmount?.amount ?? 0,
+    totalAmountCurrency: raw.totalAmount?.currency ?? "PEN",
+    status: raw.status,
+    details: (raw.lines ?? []).map((line) => ({
+      id: line.id,
+      product: productStub(line.productId, line.productName),
+      quantity: line.quantity,
+      receivedQuantity: line.receivedQuantity,
+      residualQuantity: line.residualQuantity,
+      unitCost: line.unitCost?.amount ?? 0,
+      leadTimeDays: line.leadTimeDays ?? null,
+      promisedDeliveryDate: line.promisedDeliveryDate ?? null,
+    })),
+  };
+}
 
-export const updateOrderStatus = async (
-  id: number,
-  status: OrderStatus,
-): Promise<PurchaseOrder> =>
-  ProcurementService.updateOrderStatus(id, status);
+function body(payload: PurchaseOrderPayload) {
+  return {
+    header: {
+      legalEntityId: payload.legalEntityId,
+      supplierId: payload.supplierId,
+      orderDate: payload.orderDate,
+      deliveryDate: payload.deliveryDate,
+      orderType: payload.orderType,
+      orderSubtype: payload.orderSubtype,
+      businessUnitId: payload.businessUnitId,
+      receiptWarehouseId: payload.receiptWarehouseId,
+      receptionMethod: payload.receptionMethod,
+      receiptConditionId: payload.receiptConditionId,
+      voucherTypeId: payload.voucherTypeId,
+      paymentTermId: payload.paymentTermId,
+      taxRateId: payload.taxRateId,
+      contact: payload.contact,
+      phone: payload.phone,
+      deliveryTimeLabel: payload.deliveryTimeLabel,
+      language: payload.language,
+      reference: payload.reference,
+      economicConditions: payload.economicConditions,
+      supplierAddress: payload.supplierAddress,
+      receiptAddress: payload.receiptAddress,
+      observations: payload.observations,
+    },
+    lines: payload.details.map((line) => ({
+      productId: line.productId,
+      quantity: line.quantity,
+      unitCost: { amount: line.unitCost, currency: "PEN" },
+      leadTimeDays: line.leadTimeDays,
+      promisedDeliveryDate: line.promisedDeliveryDate,
+    })),
+  };
+}
 
-/** Anula la orden (libro); no borra filas. */
-export const cancelPurchaseOrder = async (
-  id: number,
-): Promise<PurchaseOrder> => ProcurementService.cancelOrder(id);
+export function readPurchaseOrderError(error: unknown, fallback: string): string {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data;
+    if (typeof data === "string" && data.trim()) return data;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
 
-export const receivePurchaseOrder = async (
-  id: number,
-): Promise<PurchaseOrder> => ProcurementService.receiveOrder(id);
-
-/** @deprecated Prefer cancelPurchaseOrder — anula el documento, no elimina. */
-export const deletePurchaseOrder = cancelPurchaseOrder;
+export const getPurchaseOrders = async (): Promise<PurchaseOrder[]> => (await http.get<OrderWire[]>(base)).data.map(mapOrder);
+export const getPurchaseOrderById = async (id: number): Promise<PurchaseOrder> => mapOrder((await http.get<OrderWire>(`${base}/${id}`)).data);
+export const createPurchaseOrder = async (payload: PurchaseOrderPayload): Promise<PurchaseOrder> => mapOrder((await http.post<OrderWire>(base, body(payload))).data);
+export const updatePurchaseOrder = async (id: number, payload: PurchaseOrderPayload): Promise<PurchaseOrder> => mapOrder((await http.put<OrderWire>(`${base}/${id}`, body(payload))).data);
+export const submitPurchaseOrder = async (id: number): Promise<PurchaseOrder> => mapOrder((await http.post<OrderWire>(`${base}/${id}/submit`)).data);
+export const approvePurchaseOrder = async (id: number): Promise<PurchaseOrder> => mapOrder((await http.post<OrderWire>(`${base}/${id}/approve`)).data);
+export const rejectApprovalPurchaseOrder = async (id: number): Promise<PurchaseOrder> => mapOrder((await http.post<OrderWire>(`${base}/${id}/reject-approval`)).data);
+export const updateOrderStatus = async (id: number, currentStatus: OrderStatus, targetStatus: OrderStatus): Promise<PurchaseOrder> => {
+  if (targetStatus === "PENDIENTE") return submitPurchaseOrder(id);
+  if (targetStatus === "CANCELADO") return cancelPurchaseOrder(id);
+  if (currentStatus === "PENDIENTE_APROBACION" && targetStatus === "CONFIRMADO") return approvePurchaseOrder(id);
+  if (currentStatus === "PENDIENTE_APROBACION" && targetStatus === "RECHAZADO") return rejectApprovalPurchaseOrder(id);
+  await http.patch(`/v1/purchase-orders/${id}/status`, { status: targetStatus });
+  return getPurchaseOrderById(id);
+};
+export const cancelPurchaseOrder = async (id: number): Promise<PurchaseOrder> => mapOrder((await http.post<OrderWire>(`${base}/${id}/cancel`)).data);
+export const receivePurchaseOrder = async (id: number, warehouseId: number): Promise<PurchaseOrder> => mapOrder((await http.post<OrderWire>(`${base}/${id}/receive`, { warehouseId })).data);
