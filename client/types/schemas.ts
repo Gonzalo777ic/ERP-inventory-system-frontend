@@ -1,13 +1,29 @@
 import { z } from 'zod';
 
+const optionalText = z.string().max(150).optional().or(z.literal(""));
+
 export const SupplierSchema = z.object({
     id: z.number().int().positive().optional(),
     name: z.string().min(2, { message: "El nombre de la compañía es obligatorio." }).max(150),
-    taxId: z.string().min(5, { message: "El ID Fiscal (RUC/NIT) es obligatorio." }).max(50),
-    email: z.string().email({ message: "El correo electrónico no es válido." }),
-    phone: z.string().min(8, { message: "El teléfono debe tener al menos 8 dígitos." }).max(20),
-    address: z.string().min(5, { message: "La dirección es obligatoria." }).max(250),
-    contactName: z.string().min(3, { message: "El nombre del contacto es obligatorio." }).max(100),
+    taxId: z.string().min(1, { message: "El número de documento es obligatorio." }).max(50),
+    email: z.string().email({ message: "El correo electrónico no es válido." }).or(z.literal("")),
+    phone: z.string().max(20).optional().or(z.literal("")),
+    address: z.string().max(250).optional().or(z.literal("")),
+    contactName: z.string().max(100).optional().or(z.literal("")),
+    countryCode: z.string().min(2, { message: "El país es obligatorio." }).max(2),
+    documentKind: z.string().min(1, { message: "El tipo de documento es obligatorio." }),
+    standing: z.string().min(1, { message: "El estado es obligatorio." }),
+    specialCode: optionalText,
+    mtcAuthorization: optionalText,
+    voucherTypeId: z.coerce.number().int().positive({ message: "El tipo de comprobante es obligatorio." }),
+    currencyCode: z.string().min(3, { message: "La moneda es obligatoria." }).max(3),
+    paymentTermId: z.coerce.number().int().positive({ message: "La forma de pago es obligatoria." }),
+    taxRateId: z.coerce.number().int().positive({ message: "La tasa de impuesto es obligatoria." }),
+    streetType: z.string().optional().or(z.literal("")),
+    streetName: optionalText,
+    streetNumber: z.string().max(20).optional().or(z.literal("")),
+    apartment: z.string().max(20).optional().or(z.literal("")),
+    district: optionalText,
 });
 
 export const UnitOfMeasureSchema = z.object({

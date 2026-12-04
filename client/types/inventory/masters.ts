@@ -24,10 +24,24 @@ export type Supplier = {
   id: number;
   name: string;
   taxId: string;
-  email: string;
-  phone: string;
-  address: string;
-  contactName: string;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  contactName: string | null;
+  countryCode: string | null;
+  documentKind: string | null;
+  standing: string | null;
+  specialCode: string | null;
+  mtcAuthorization: string | null;
+  voucherTypeId: number | null;
+  currencyCode: string | null;
+  paymentTermId: number | null;
+  taxRateId: number | null;
+  streetType: string | null;
+  streetName: string | null;
+  streetNumber: string | null;
+  apartment: string | null;
+  district: string | null;
 };
 
 export type Warehouse = {

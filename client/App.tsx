@@ -39,6 +39,7 @@ import Purchases from "./pages/Purchases";
 import ComprasHub from "./pages/ComprasHub";
 import PurchaseOrdersPage from "./pages/purchases/PurchaseOrdersPage";
 import PurchaseReceiptPage from "./pages/purchases/PurchaseReceiptPage";
+import PurchaseSettingsPage from "./pages/purchases/PurchaseSettingsPage";
 import QuotationCompare from "./pages/QuotationCompare";
 import Quotations from "./pages/Quotations";
 import Promotions from "./pages/Promotions";
@@ -136,6 +137,7 @@ const AppContent = () => {
                 <Route path="/compras" element={<ComprasHub />} />
                 <Route path="/compras/ordenes" element={<PurchaseOrdersPage />} />
                 <Route path="/compras/recepciones" element={<PurchaseReceiptPage />} />
+                <Route path="/compras/configuracion" element={<PurchaseSettingsPage />} />
                 <Route path="/purchases" element={<Purchases />} />
                 <Route path="/purchases/orders" element={<PurchaseOrdersPage />} />
                 <Route

@@ -43,6 +43,13 @@ export interface RucLookup {
     address: string | null;
     status: string | null;
     condition: string | null;
+    streetType: string | null;
+    streetName: string | null;
+    streetNumber: string | null;
+    apartment: string | null;
+    district: string | null;
+    ubigeo: string | null;
+    countryCode: string | null;
 }
 
 export interface DniLookup {
@@ -51,6 +58,7 @@ export interface DniLookup {
     givenNames: string | null;
     paternalSurname: string | null;
     maternalSurname: string | null;
+    countryCode: string | null;
 }
 
 export const RUC_LENGTH = 11;

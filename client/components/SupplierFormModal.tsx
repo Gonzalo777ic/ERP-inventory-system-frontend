@@ -1,28 +1,27 @@
-import React, { useEffect } from 'react';
-import { z } from 'zod';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import { Loader2, Save, Search } from 'lucide-react';
-
-
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from './ui/dialog';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Label } from './ui/label';
-
-
-import { Supplier, SupplierSchema } from '../types'; 
+import React, { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2, Save, Search } from "lucide-react";
+import { toast } from "sonner";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Supplier, SupplierSchema } from "../types";
 import {
-    createSupplier,
     DNI_LENGTH,
+    RUC_LENGTH,
+    createSupplier,
     lookupDni,
     lookupRuc,
     readSupplierError,
-    RUC_LENGTH,
     updateSupplier,
-} from '../api/services/supplier';
+} from "../api/services/supplier";
+import { PurchasingService } from "../api/services/purchasing";
+import { TaxRateService } from "../api/services/taxRate";
+import SupplierProfileFields, { type SupplierFormValues } from "./SupplierProfileFields";
 
 interface SupplierFormModalProps {
     isOpen: boolean;
@@ -30,182 +29,222 @@ interface SupplierFormModalProps {
     supplierToEdit: Supplier | null;
 }
 
+const emptyForm = (): SupplierFormValues => ({
+    name: "",
+    taxId: "",
+    email: "",
+    phone: "",
+    address: "",
+    contactName: "",
+    countryCode: "",
+    documentKind: "",
+    standing: "",
+    specialCode: "",
+    mtcAuthorization: "",
+    voucherTypeId: undefined as unknown as number,
+    currencyCode: "",
+    paymentTermId: undefined as unknown as number,
+    taxRateId: undefined as unknown as number,
+    streetType: "",
+    streetName: "",
+    streetNumber: "",
+    apartment: "",
+    district: "",
+});
 
-const formSchema = SupplierSchema.omit({ id: true });
-
-
-type SupplierFormValues = z.infer<typeof formSchema>;
-
+function fromSupplier(supplier: Supplier): SupplierFormValues {
+    return {
+        ...emptyForm(),
+        name: supplier.name ?? "",
+        taxId: supplier.taxId ?? "",
+        email: supplier.email ?? "",
+        phone: supplier.phone ?? "",
+        address: supplier.address ?? "",
+        contactName: supplier.contactName ?? "",
+        countryCode: supplier.countryCode ?? "",
+        documentKind: supplier.documentKind ?? "",
+        standing: supplier.standing ?? "",
+        specialCode: supplier.specialCode ?? "",
+        mtcAuthorization: supplier.mtcAuthorization ?? "",
+        voucherTypeId: supplier.voucherTypeId ?? (undefined as unknown as number),
+        currencyCode: supplier.currencyCode ?? "",
+        paymentTermId: supplier.paymentTermId ?? (undefined as unknown as number),
+        taxRateId: supplier.taxRateId ?? (undefined as unknown as number),
+        streetType: supplier.streetType ?? "",
+        streetName: supplier.streetName ?? "",
+        streetNumber: supplier.streetNumber ?? "",
+        apartment: supplier.apartment ?? "",
+        district: supplier.district ?? "",
+    };
+}
 
 const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, onClose, supplierToEdit }) => {
     const queryClient = useQueryClient();
     const isEditing = !!supplierToEdit;
-    
+    const [step, setStep] = useState<"document" | "profile">(isEditing ? "profile" : "document");
+    const [kind, setKind] = useState("");
+    const [number, setNumber] = useState("");
 
-    const defaultFormValues: SupplierFormValues = {
-        name: '',
-        taxId: '',
-        email: '',
-        phone: '',
-        address: '',
-        contactName: '',
-    };
-    
+    const referenceQuery = useQuery({ queryKey: ["purchasing-catalog"], queryFn: PurchasingService.reference, enabled: isOpen });
+    const vouchersQuery = useQuery({ queryKey: ["purchase-vouchers"], queryFn: PurchasingService.voucherTypes, enabled: isOpen });
+    const termsQuery = useQuery({ queryKey: ["purchase-terms"], queryFn: PurchasingService.paymentTerms, enabled: isOpen });
+    const taxesQuery = useQuery({ queryKey: ["tax-rates"], queryFn: TaxRateService.getAll, enabled: isOpen });
+
     const form = useForm<SupplierFormValues>({
-
-        resolver: zodResolver(formSchema), 
-        defaultValues: defaultFormValues,
+        resolver: zodResolver(SupplierSchema),
+        defaultValues: emptyForm(),
     });
-
 
     useEffect(() => {
-        if (isEditing && supplierToEdit) {
-
-            const resetValues: SupplierFormValues = {
-                name: supplierToEdit.name,
-                taxId: supplierToEdit.taxId,
-                email: supplierToEdit.email,
-                phone: supplierToEdit.phone,
-                address: supplierToEdit.address,
-                contactName: supplierToEdit.contactName,
-            };
-            form.reset(resetValues);
-        } else if (!isEditing) {
-            form.reset(defaultFormValues);
+        if (!isOpen) return;
+        if (supplierToEdit) {
+            form.reset(fromSupplier(supplierToEdit));
+            setStep("profile");
+        } else {
+            form.reset(emptyForm());
+            setKind("");
+            setNumber("");
+            setStep("document");
         }
-    }, [supplierToEdit, isEditing, form.reset]);
+    }, [isOpen, supplierToEdit, form]);
 
+    const digits = number.replace(/\D/g, "");
+    const canLookup = kind === "RUC_20" || kind === "RUC_10" || kind === "DNI";
 
-    const supplierMutation = useMutation({
-
-        mutationFn: (data: SupplierFormValues) => { 
-            if (isEditing && supplierToEdit?.id) {
-                return updateSupplier(supplierToEdit.id, data);
-            }
-            return createSupplier(data);
-        },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['suppliers'] });
-            toast.success(`Proveedor ${isEditing ? 'actualizado' : 'creado'} con éxito.`);
-            onClose();
-            form.reset(defaultFormValues); 
-        },
-        onError: (error: any) => {
-            console.error("Error saving supplier:", error);
-            toast.error(`Fallo al guardar: ${error.message || 'Error de conexión.'}`);
-        },
-    });
-
-
-
-    const handleSubmit = form.handleSubmit((data) => {
-        supplierMutation.mutate(data as SupplierFormValues);
-    });
-
-    const taxId = form.watch("taxId");
-    const documentDigits = (taxId ?? "").replace(/\D/g, "");
+    const openProfile = (patch: Partial<SupplierFormValues>) => {
+        form.reset({ ...emptyForm(), documentKind: kind, taxId: digits || number, ...patch });
+        setStep("profile");
+    };
 
     const lookup = useMutation({
         mutationFn: async () => {
-            if (documentDigits.length === RUC_LENGTH) return { kind: "ruc" as const, ruc: await lookupRuc(documentDigits) };
-            if (documentDigits.length === DNI_LENGTH) return { kind: "dni" as const, dni: await lookupDni(documentDigits) };
-            throw new Error("Ingresa un RUC de 11 dígitos o un DNI de 8.");
+            if (kind === "DNI") return { kind: "dni" as const, dni: await lookupDni(digits) };
+            return { kind: "ruc" as const, ruc: await lookupRuc(digits) };
         },
         onSuccess: (result) => {
             if (result.kind === "ruc") {
-                form.setValue("taxId", result.ruc.number, { shouldValidate: true });
-                form.setValue("name", result.ruc.name, { shouldValidate: true });
-                if (result.ruc.address) {
-                    form.setValue("address", result.ruc.address, { shouldValidate: true });
-                }
-                const status = [result.ruc.status, result.ruc.condition].filter(Boolean).join(" · ");
-                toast.success(status ? `${result.ruc.name} (${status})` : result.ruc.name);
+                const found = result.ruc;
+                openProfile({
+                    taxId: found.number,
+                    name: found.name,
+                    address: found.address ?? "",
+                    countryCode: found.countryCode ?? "",
+                    streetType: found.streetType ?? "",
+                    streetName: found.streetName ?? "",
+                    streetNumber: found.streetNumber ?? "",
+                    apartment: found.apartment ?? "",
+                    district: found.district ?? "",
+                });
+                const status = [found.status, found.condition].filter(Boolean).join(" · ");
+                toast.success(status ? `${found.name} (${status})` : found.name);
                 return;
             }
-            form.setValue("taxId", result.dni.number, { shouldValidate: true });
-            form.setValue("name", result.dni.name, { shouldValidate: true });
-            form.setValue("contactName", result.dni.name, { shouldValidate: true });
+            openProfile({
+                taxId: result.dni.number,
+                name: result.dni.name,
+                contactName: result.dni.name,
+                countryCode: result.dni.countryCode ?? "",
+            });
             toast.success(result.dni.name);
         },
-        onError: (error: unknown) => {
-            toast.error(readSupplierError(error, "No se pudo consultar el documento."));
-        },
+        onError: (error: unknown) => toast.error(readSupplierError(error, "No se pudo consultar el documento.")),
     });
+
+    const save = useMutation({
+        mutationFn: (data: SupplierFormValues) => {
+            const body = {
+                ...data,
+                email: data.email || null,
+                phone: data.phone || null,
+                address: data.address || null,
+                contactName: data.contactName || null,
+                specialCode: data.specialCode || null,
+                mtcAuthorization: data.mtcAuthorization || null,
+                streetType: data.streetType || null,
+                streetName: data.streetName || null,
+                streetNumber: data.streetNumber || null,
+                apartment: data.apartment || null,
+                district: data.district || null,
+                voucherTypeId: Number(data.voucherTypeId),
+                paymentTermId: Number(data.paymentTermId),
+                taxRateId: Number(data.taxRateId),
+            };
+            if (isEditing && supplierToEdit?.id) return updateSupplier(supplierToEdit.id, body as never);
+            return createSupplier(body as never);
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+            toast.success(isEditing ? "Proveedor actualizado." : "Proveedor creado.");
+            onClose();
+        },
+        onError: (error: unknown) => toast.error(readSupplierError(error, "No se pudo guardar el proveedor.")),
+    });
+
+    const lookupReady =
+        (kind === "DNI" && digits.length === DNI_LENGTH) ||
+        ((kind === "RUC_20" || kind === "RUC_10") && digits.length === RUC_LENGTH);
 
     return (
         <Dialog open={isOpen} onOpenChange={onClose}>
-            <DialogContent className="sm:max-w-[500px]">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
                 <DialogHeader>
-                    <DialogTitle>{isEditing ? 'Editar Proveedor' : 'Añadir Nuevo Proveedor'}</DialogTitle>
+                    <DialogTitle>{isEditing ? "Editar proveedor" : step === "document" ? "Documento del proveedor" : "Nuevo proveedor"}</DialogTitle>
                 </DialogHeader>
-                <form onSubmit={handleSubmit} className="grid gap-4 py-4">
-                    
-                    {}
-                    <div className="grid grid-cols-2 gap-4">
+                {step === "document" ? (
+                    <div className="grid gap-4 py-2">
                         <div className="space-y-1">
-                            <Label htmlFor="name">Compañía</Label>
-                            <Input id="name" {...form.register('name')} />
-                            {form.formState.errors.name && <p className="text-red-500 text-xs mt-1">{form.formState.errors.name.message}</p>}
+                            <Label>Tipo de documento</Label>
+                            <Select value={kind || undefined} onValueChange={setKind}>
+                                <SelectTrigger>
+                                    <SelectValue placeholder="RUC o DNI" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {(referenceQuery.data?.documentKinds ?? []).map((option) => (
+                                        <SelectItem key={option.code} value={option.code}>
+                                            {option.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
                         </div>
                         <div className="space-y-1">
-                            <Label htmlFor="contactName">Contacto Clave</Label>
-                            <Input id="contactName" {...form.register('contactName')} />
-                            {form.formState.errors.contactName && <p className="text-red-500 text-xs mt-1">{form.formState.errors.contactName.message}</p>}
+                            <Label>Número de documento</Label>
+                            <Input value={number} onChange={(event) => setNumber(event.target.value)} />
                         </div>
-                    </div>
-                    
-                    {}
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-1 col-span-2">
-                            <Label htmlFor="taxId">RUC / DNI</Label>
-                            <div className="flex gap-2">
-                                <Input id="taxId" {...form.register('taxId')} />
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => lookup.mutate()}
-                                    disabled={lookup.isPending || (documentDigits.length !== RUC_LENGTH && documentDigits.length !== DNI_LENGTH)}
-                                >
-                                    {lookup.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
+                            {canLookup && (
+                                <Button type="button" variant="outline" disabled={!lookupReady || lookup.isPending} onClick={() => lookup.mutate()}>
+                                    {lookup.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
                                     Consultar
                                 </Button>
-                            </div>
-                            {form.formState.errors.taxId && <p className="text-red-500 text-xs mt-1">{form.formState.errors.taxId.message}</p>}
-                        </div>
-                        <div className="space-y-1">
-                            <Label htmlFor="email">Email</Label>
-                            <Input id="email" type="email" {...form.register('email')} />
-                            {form.formState.errors.email && <p className="text-red-500 text-xs mt-1">{form.formState.errors.email.message}</p>}
-                        </div>
-                    </div>
-
-                    {}
-                    <div className="space-y-1">
-                        <Label htmlFor="phone">Teléfono</Label>
-                        <Input id="phone" type="tel" {...form.register('phone')} />
-                        {form.formState.errors.phone && <p className="text-red-500 text-xs mt-1">{form.formState.errors.phone.message}</p>}
-                    </div>
-
-                    <div className="space-y-1">
-                        <Label htmlFor="address">Dirección Completa</Label>
-                        <Input id="address" {...form.register('address')} />
-                        {form.formState.errors.address && <p className="text-red-500 text-xs mt-1">{form.formState.errors.address.message}</p>}
-                    </div>
-
-                    <DialogFooter className="mt-4">
-                        <Button type="button" variant="outline" onClick={onClose} disabled={supplierMutation.isPending}>
-                            Cancelar
-                        </Button>
-                        <Button type="submit" disabled={supplierMutation.isPending}>
-                            {supplierMutation.isPending ? (
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            ) : (
-                                <Save className="mr-2 h-4 w-4" />
                             )}
-                            {isEditing ? 'Guardar Cambios' : 'Crear Proveedor'}
-                        </Button>
-                    </DialogFooter>
-                </form>
+                            <Button type="button" disabled={!kind || !number.trim()} onClick={() => openProfile({})}>
+                                Continuar
+                            </Button>
+                        </DialogFooter>
+                    </div>
+                ) : (
+                    <form className="grid gap-4 py-2" onSubmit={form.handleSubmit((data) => save.mutate(data))}>
+                        <SupplierProfileFields
+                            form={form}
+                            reference={referenceQuery.data}
+                            vouchers={vouchersQuery.data ?? []}
+                            terms={termsQuery.data ?? []}
+                            taxes={taxesQuery.data ?? []}
+                        />
+                        <DialogFooter>
+                            {!isEditing && (
+                                <Button type="button" variant="outline" onClick={() => setStep("document")}>Volver</Button>
+                            )}
+                            <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
+                            <Button type="submit" disabled={save.isPending}>
+                                {save.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                                {isEditing ? "Guardar cambios" : "Crear proveedor"}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                )}
             </DialogContent>
         </Dialog>
     );

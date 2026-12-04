@@ -55,8 +55,8 @@ function SuppliersPage() {
         const lowerCaseSearch = searchTerm.toLowerCase();
         return suppliers.filter(s =>
             s.name.toLowerCase().includes(lowerCaseSearch) ||
-            s.contactName.toLowerCase().includes(lowerCaseSearch) ||
-            s.email.toLowerCase().includes(lowerCaseSearch) ||
+            (s.contactName ?? "").toLowerCase().includes(lowerCaseSearch) ||
+            (s.email ?? "").toLowerCase().includes(lowerCaseSearch) ||
             s.taxId.toLowerCase().includes(lowerCaseSearch)
         );
     }, [suppliers, searchTerm]);
