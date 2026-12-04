@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Loader2, Save } from 'lucide-react';
+import { Loader2, Save, Search } from 'lucide-react';
 
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from './ui/dialog';
@@ -14,7 +14,15 @@ import { Label } from './ui/label';
 
 
 import { Supplier, SupplierSchema } from '../types'; 
-import { createSupplier, updateSupplier } from '../api/services/supplier';
+import {
+    createSupplier,
+    DNI_LENGTH,
+    lookupDni,
+    lookupRuc,
+    readSupplierError,
+    RUC_LENGTH,
+    updateSupplier,
+} from '../api/services/supplier';
 
 interface SupplierFormModalProps {
     isOpen: boolean;
@@ -94,6 +102,36 @@ const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, onClose, 
         supplierMutation.mutate(data as SupplierFormValues);
     });
 
+    const taxId = form.watch("taxId");
+    const documentDigits = (taxId ?? "").replace(/\D/g, "");
+
+    const lookup = useMutation({
+        mutationFn: async () => {
+            if (documentDigits.length === RUC_LENGTH) return { kind: "ruc" as const, ruc: await lookupRuc(documentDigits) };
+            if (documentDigits.length === DNI_LENGTH) return { kind: "dni" as const, dni: await lookupDni(documentDigits) };
+            throw new Error("Ingresa un RUC de 11 dígitos o un DNI de 8.");
+        },
+        onSuccess: (result) => {
+            if (result.kind === "ruc") {
+                form.setValue("taxId", result.ruc.number, { shouldValidate: true });
+                form.setValue("name", result.ruc.name, { shouldValidate: true });
+                if (result.ruc.address) {
+                    form.setValue("address", result.ruc.address, { shouldValidate: true });
+                }
+                const status = [result.ruc.status, result.ruc.condition].filter(Boolean).join(" · ");
+                toast.success(status ? `${result.ruc.name} (${status})` : result.ruc.name);
+                return;
+            }
+            form.setValue("taxId", result.dni.number, { shouldValidate: true });
+            form.setValue("name", result.dni.name, { shouldValidate: true });
+            form.setValue("contactName", result.dni.name, { shouldValidate: true });
+            toast.success(result.dni.name);
+        },
+        onError: (error: unknown) => {
+            toast.error(readSupplierError(error, "No se pudo consultar el documento."));
+        },
+    });
+
     return (
         <Dialog open={isOpen} onOpenChange={onClose}>
             <DialogContent className="sm:max-w-[500px]">
@@ -118,9 +156,20 @@ const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, onClose, 
                     
                     {}
                     <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-1">
-                            <Label htmlFor="taxId">RUC / ID Fiscal</Label>
-                            <Input id="taxId" {...form.register('taxId')} />
+                        <div className="space-y-1 col-span-2">
+                            <Label htmlFor="taxId">RUC / DNI</Label>
+                            <div className="flex gap-2">
+                                <Input id="taxId" {...form.register('taxId')} />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => lookup.mutate()}
+                                    disabled={lookup.isPending || (documentDigits.length !== RUC_LENGTH && documentDigits.length !== DNI_LENGTH)}
+                                >
+                                    {lookup.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                                    Consultar
+                                </Button>
+                            </div>
                             {form.formState.errors.taxId && <p className="text-red-500 text-xs mt-1">{form.formState.errors.taxId.message}</p>}
                         </div>
                         <div className="space-y-1">
