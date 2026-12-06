@@ -19,6 +19,7 @@ export type PurchaseOrder = {
   legalEntityId: number;
   supplier: Supplier;
   orderDate: string;
+  approvalDate?: string | null;
   deliveryDate: string;
   orderType: string;
   orderSubtype: string;
@@ -41,6 +42,7 @@ export type PurchaseOrder = {
   totalAmount: number;
   totalAmountCurrency: string;
   status: OrderStatus;
+  totalResidualQuantity?: number;
   details: PurchaseOrderDetail[];
 };
 

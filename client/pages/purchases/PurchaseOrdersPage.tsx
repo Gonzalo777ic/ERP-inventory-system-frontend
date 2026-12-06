@@ -8,6 +8,7 @@ import {
   Loader2,
   PackageCheck,
   PlusCircle,
+  RotateCcw,
   Send,
   ThumbsUp,
   Ban,
@@ -18,6 +19,7 @@ import {
   cancelPurchaseOrder,
   getPurchaseOrderById,
   getPurchaseOrders,
+  reopenPurchaseOrderToDraft,
   updateOrderStatus,
 } from "@/api/services/purchase-order";
 import PurchaseOrderForm from "@/components/forms/PurchaseOrderForm";
@@ -101,6 +103,18 @@ const PurchaseOrdersPage: React.FC = () => {
     },
     onError: (err: unknown) => {
       toast.error(err instanceof Error ? err.message : "No se pudo cancelar");
+    },
+  });
+
+  const reopenMutation = useMutation({
+    mutationFn: (id: number) => reopenPurchaseOrderToDraft(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ORDERS_QUERY });
+      queryClient.invalidateQueries({ queryKey: ["procurement-pipeline"] });
+      toast.success("Orden devuelta a borrador");
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : "No se pudo volver a borrador");
     },
   });
 
@@ -190,10 +204,12 @@ const PurchaseOrdersPage: React.FC = () => {
             orders={current}
             isSupplier={isSupplier}
             busy={statusMutation.isPending}
+            reopening={reopenMutation.isPending}
             onView={openView}
             onStatus={(id, currentStatus, nextStatus) => statusMutation.mutate({ id, currentStatus, nextStatus })}
             onCancel={(id) => setCancelId(id)}
             onReceive={(id) => navigate(`/purchases/orders/${id}/receive`)}
+            onReopenDraft={(id) => reopenMutation.mutate(id)}
           />
         </TabsContent>
       </Tabs>
@@ -271,18 +287,22 @@ function OrdersTable({
   orders,
   isSupplier,
   busy,
+  reopening,
   onView,
   onStatus,
   onCancel,
   onReceive,
+  onReopenDraft,
 }: {
   orders: PurchaseOrder[];
   isSupplier: boolean;
   busy: boolean;
+  reopening: boolean;
   onView: (id: number, editable: boolean) => void;
   onStatus: (id: number, currentStatus: OrderStatus, nextStatus: OrderStatus) => void;
   onCancel: (id: number) => void;
   onReceive: (id: number) => void;
+  onReopenDraft: (id: number) => void;
 }) {
   if (orders.length === 0) {
     return (
@@ -394,6 +414,17 @@ function OrdersTable({
                           <XCircle className="h-4 w-4" />
                         </Button>
                       )}
+                    {!isSupplier && order.status !== "BORRADOR" && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={reopening}
+                        title="Volver a borrador"
+                        onClick={() => onReopenDraft(order.id)}
+                      >
+                        <RotateCcw className="h-4 w-4" />
+                      </Button>
+                    )}
                     {order.status === "COMPLETO" && (
                       <Badge variant="success" className="mr-1">
                         <CheckCircle className="h-3 w-3 mr-1" />

@@ -1,112 +1,513 @@
-import React from 'react';
-import { Product } from '../types'; 
-
-import ProductImageCarousel from './ProductImageCarousel'; 
-
-import { X, Tag, ShoppingBag, Truck, DollarSign, Package, Loader2, Image as ImageIcon } from 'lucide-react';
-
+import React, { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import {
+  AlertTriangle,
+  Box,
+  DollarSign,
+  Factory,
+  Link2,
+  Loader2,
+  Package,
+  ShoppingBag,
+  Tag,
+  Tags,
+  Truck,
+  Warehouse,
+} from "lucide-react";
+import { ProductListItem } from "../types";
+import ProductImageCarousel from "./ProductImageCarousel";
+import {
+  getInventoryItemsByProduct,
+  getProductTotalStock,
+} from "../api/services/inventory-items";
+import { getAttributeValuesByProduct } from "../api/services/productAttributeValue";
+import { getProductAttributes } from "../api/services/product-attribute";
+import { getSuppliersByProduct } from "../api/services/productSupplier";
+import { getSuppliers } from "../api/services/supplier";
+import { getAllWarehouses } from "../api/services/warehouse";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 interface ProductDetailModalProps {
-    isOpen: boolean;
-    onClose: () => void;
-    product: Product | null; 
+  isOpen: boolean;
+  onClose: () => void;
+  product: ProductListItem | null;
 }
 
-const ProductDetailModal: React.FC<ProductDetailModalProps> = ({ isOpen, onClose, product }) => {
-    
-    if (!isOpen || !product) return null;
+function formatMoney(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  return `S/ ${value.toLocaleString("es-PE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
 
+function formatDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("es-PE");
+}
 
-    const supplierName = (product as any)?.supplierName || 'No Definido';
-    const brandName = (product as any)?.brandName || 'No Definido';
-    const categoryName = (product as any)?.categoryName || 'No Definido';
+const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
+  isOpen,
+  onClose,
+  product,
+}) => {
+  const navigate = useNavigate();
+  const productId = product?.id;
 
-    const unitOfMeasureName = (product as any)?.unitOfMeasureName || 'N/A'; 
-    
+  const stockQuery = useQuery({
+    queryKey: ["product-detail-stock", productId],
+    queryFn: () => getProductTotalStock(Number(productId)),
+    enabled: isOpen && productId != null,
+    staleTime: 30_000,
+  });
 
-    const DetailItem: React.FC<{ icon: React.ReactNode; label: string; value: string | number }> = ({ icon, label, value }) => (
-        <div className="flex items-start space-x-3 p-3 bg-gray-50 dark:bg-gray-700 rounded-xl shadow-inner border border-gray-100 dark:border-gray-700">
-            <div className="text-primary flex-shrink-0 mt-0.5">
-                {icon}
-            </div>
-            {}
-            <div className="min-w-0 flex-1"> 
-                <p className="text-sm font-medium text-gray-500 dark:text-gray-400">{label}</p>
-                <p 
-                    className="text-base font-bold text-gray-900 dark:text-white truncate"
-                    title={String(value)}
-                >
-                    {value}
-                </p>
-            </div>
-        </div>
-    );
-    
-    return (
-        <div className="fixed inset-0 bg-black bg-opacity-70 flex justify-center items-center z-50 p-4 backdrop-blur-sm">
-            {}
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-y-auto transform transition-all duration-300">
-                <div className="p-6">
-                    {}
-                    <div className="flex justify-between items-start border-b pb-4 mb-6">
-                        <div className="flex flex-col">
-                            <h3 className="text-3xl font-extrabold text-gray-900 dark:text-white">{product.name}</h3>
-                            <p className="text-md text-primary dark:text-primary mt-1">SKU: {product.sku}</p>
-                        </div>
-                        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition">
-                            <X className="w-6 h-6" />
-                        </button>
-                    </div>
+  const lotsQuery = useQuery({
+    queryKey: ["product-detail-lots", productId],
+    queryFn: () => getInventoryItemsByProduct(Number(productId)),
+    enabled: isOpen && productId != null,
+    staleTime: 30_000,
+  });
 
-                    {}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                        
-                        {}
-                        <div className="relative border p-4 rounded-xl bg-white dark:bg-gray-700 shadow-xl min-h-[400px]">
-                            <ProductImageCarousel 
-                                productId={product.id as number} 
-                                productName={product.name} 
-                            />
-                        </div>
+  const suppliersRelQuery = useQuery({
+    queryKey: ["product-detail-suppliers", productId],
+    queryFn: () => getSuppliersByProduct(Number(productId)),
+    enabled: isOpen && productId != null,
+    staleTime: 30_000,
+  });
 
-                        {}
-                        <div className="space-y-6">
-                            <h4 className="text-xl font-bold text-gray-700 dark:text-gray-300">Detalles y Logística</h4>
-                            
-                            <div className="grid grid-cols-2 gap-4">
-                                <DetailItem icon={<Tag className="w-5 h-5" />} label="Marca" value={brandName} />
-                                <DetailItem icon={<ShoppingBag className="w-5 h-5" />} label="Categoría" value={categoryName} />
-                                <DetailItem icon={<Truck className="w-5 h-5" />} label="Proveedor Preferido" value={supplierName} />
-                                {}
-                                <DetailItem icon={<Package className="w-5 h-5" />} label="Unidad de Medida" value={unitOfMeasureName} />
-                            </div>
-                            
-                            <h4 className="text-xl font-bold text-gray-700 dark:text-gray-300 border-t pt-4">Finanzas y Stock</h4>
-                            
-                            <div className="grid grid-cols-2 gap-4">
-                                <DetailItem 
-                                    icon={<DollarSign className="w-5 h-5" />} 
-                                    label="Precio Base" 
-                                    value={Number.isFinite(product.price) ? `S/ ${product.price.toFixed(2)}` : "—"} 
-                                />
-                                <DetailItem 
-                                    icon={<Loader2 className="w-5 h-5" />} 
-                                    label="Stock Mínimo (Alerta)" 
-                                    value={product.minStockThreshold} 
-                                />
-                            </div>
-                            
-                            <div className="pt-4 border-t">
-                                <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Descripción General</p>
-                                <p className="mt-1 text-gray-700 dark:text-gray-200">
-                                    Información adicional del producto. En este modo de vista, el foco está en la imagen y los datos clave no son editables.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
+  const suppliersQuery = useQuery({
+    queryKey: ["suppliers"],
+    queryFn: getSuppliers,
+    enabled: isOpen,
+    staleTime: 60_000,
+  });
+
+  const attributesQuery = useQuery({
+    queryKey: ["product-detail-attributes", productId],
+    queryFn: () => getAttributeValuesByProduct(Number(productId)),
+    enabled: isOpen && productId != null,
+    staleTime: 30_000,
+  });
+
+  const attributeDefsQuery = useQuery({
+    queryKey: ["product-attributes"],
+    queryFn: getProductAttributes,
+    enabled: isOpen,
+    staleTime: 60_000,
+  });
+
+  const warehousesQuery = useQuery({
+    queryKey: ["warehouses"],
+    queryFn: getAllWarehouses,
+    enabled: isOpen,
+    staleTime: 60_000,
+  });
+
+  const supplierNameById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const supplier of suppliersQuery.data ?? []) {
+      map.set(supplier.id, supplier.name);
+    }
+    return map;
+  }, [suppliersQuery.data]);
+
+  const attributeNameById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const attribute of attributeDefsQuery.data ?? []) {
+      map.set(attribute.id, attribute.name);
+    }
+    return map;
+  }, [attributeDefsQuery.data]);
+
+  const warehouseNameById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const warehouse of warehousesQuery.data ?? []) {
+      map.set(warehouse.id, warehouse.name);
+    }
+    return map;
+  }, [warehousesQuery.data]);
+
+  if (!product) return null;
+
+  const stock =
+    stockQuery.data ??
+    (typeof product.currentStock === "number" ? product.currentStock : null);
+  const belowMin =
+    stock != null && Number.isFinite(stock) && stock <= product.minStockThreshold;
+  const lots = lotsQuery.data ?? [];
+  const supplierRels = suppliersRelQuery.data ?? [];
+  const attributes = attributesQuery.data ?? [];
+
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="!flex h-[92vh] max-h-[92vh] w-[min(96vw,72rem)] !max-w-[72rem] flex-col gap-0 overflow-hidden rounded-xl border-border bg-card !p-0">
+        <DialogHeader className="shrink-0 border-b border-border px-6 py-4">
+          <div className="pr-8">
+            <DialogTitle className="text-3xl font-bold leading-tight">
+              {product.name}
+            </DialogTitle>
+            <p className="mt-1 text-sm font-medium text-primary">
+              SKU: {product.sku}
+              <span className="mx-2 text-muted-foreground">·</span>
+              <span className="text-muted-foreground">ID {product.id}</span>
+            </p>
+          </div>
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          <div className="grid grid-cols-1 gap-8 xl:grid-cols-12">
+            <section className="space-y-4 xl:col-span-5">
+              <div className="rounded-lg border border-border bg-background p-4 shadow-sm">
+                <ProductImageCarousel
+                  productId={product.id as number}
+                  productName={product.name}
+                />
+              </div>
+              <QuickLinks
+                productId={product.id as number}
+                onNavigate={(path) => {
+                  onClose();
+                  navigate(path);
+                }}
+              />
+            </section>
+
+            <section className="space-y-8 xl:col-span-7">
+              <Section title="Identidad y catálogo">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Fact icon={<Tag className="h-5 w-5" />} label="Marca" value={product.brandName || "—"} />
+                  <Fact icon={<ShoppingBag className="h-5 w-5" />} label="Categoría" value={product.categoryName || "—"} />
+                  <Fact icon={<Truck className="h-5 w-5" />} label="Proveedor preferido (lista)" value={product.supplierName || "—"} />
+                  <Fact icon={<Package className="h-5 w-5" />} label="Unidad de medida" value={product.unitOfMeasureName || "—"} />
+                  <Fact icon={<Link2 className="h-5 w-5" />} label="Marca ID" value={String(product.brandId)} />
+                  <Fact icon={<Link2 className="h-5 w-5" />} label="Categoría ID" value={String(product.categoryId)} />
                 </div>
-            </div>
+              </Section>
+
+              <Section title="Finanzas y stock">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Fact
+                    icon={<DollarSign className="h-5 w-5" />}
+                    label="Precio de lista"
+                    value={formatMoney(product.price)}
+                  />
+                  <Fact
+                    icon={<AlertTriangle className="h-5 w-5" />}
+                    label="Stock mínimo (alerta)"
+                    value={String(product.minStockThreshold)}
+                  />
+                  <Fact
+                    icon={<Box className="h-5 w-5" />}
+                    label="Stock actual"
+                    value={
+                      stockQuery.isLoading
+                        ? "Cargando…"
+                        : stock == null
+                          ? "—"
+                          : String(stock)
+                    }
+                  />
+                  <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 p-3">
+                    <span className="text-sm text-muted-foreground">Estado de stock</span>
+                    {stockQuery.isLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                    ) : belowMin ? (
+                      <Badge variant="warning">Bajo mínimo</Badge>
+                    ) : (
+                      <Badge variant="success">Dentro de umbral</Badge>
+                    )}
+                  </div>
+                </div>
+              </Section>
+
+              <Section title="Proveedores vinculados">
+                {suppliersRelQuery.isLoading ? (
+                  <LoadingRow label="Cargando proveedores…" />
+                ) : supplierRels.length === 0 ? (
+                  <EmptyRow label="No hay relaciones proveedor–producto registradas." />
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Proveedor</TableHead>
+                          <TableHead>Código proveedor</TableHead>
+                          <TableHead className="text-right">Costo</TableHead>
+                          <TableHead className="text-right">Lead (días)</TableHead>
+                          <TableHead>Preferido</TableHead>
+                          <TableHead>Estado</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {supplierRels.map((row) => (
+                          <TableRow key={`${row.productId}-${row.supplierId}`}>
+                            <TableCell className="font-medium">
+                              {supplierNameById.get(row.supplierId) ??
+                                `Proveedor #${row.supplierId}`}
+                            </TableCell>
+                            <TableCell>{row.supplierProductCode || "—"}</TableCell>
+                            <TableCell className="text-right font-bold">
+                              {formatMoney(row.unitCost)}
+                            </TableCell>
+                            <TableCell className="text-right">{row.leadTimeDays}</TableCell>
+                            <TableCell>
+                              {row.isPreferred ? (
+                                <Badge variant="info">Sí</Badge>
+                              ) : (
+                                "—"
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {row.isActive ? (
+                                <Badge variant="secondary">Activo</Badge>
+                              ) : (
+                                <Badge variant="destructive">Inactivo</Badge>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </Section>
+
+              <Section title="Atributos del producto">
+                {attributesQuery.isLoading || attributeDefsQuery.isLoading ? (
+                  <LoadingRow label="Cargando atributos…" />
+                ) : attributes.length === 0 ? (
+                  <EmptyRow label="Sin atributos asignados. Puedes gestionarlos desde la ficha de atributos." />
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Atributo</TableHead>
+                          <TableHead>Valor</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {attributes.map((row) => (
+                          <TableRow key={`${row.productId}-${row.attributeId}`}>
+                            <TableCell className="font-medium">
+                              {attributeNameById.get(row.attributeId) ??
+                                `Atributo #${row.attributeId}`}
+                            </TableCell>
+                            <TableCell>{row.value || "—"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </Section>
+
+              <Section title="Lotes e inventario físico">
+                {lotsQuery.isLoading ? (
+                  <LoadingRow label="Cargando lotes…" />
+                ) : lots.length === 0 ? (
+                  <EmptyRow label="No hay lotes registrados para este producto." />
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Lote</TableHead>
+                          <TableHead>Almacén</TableHead>
+                          <TableHead className="text-right">Cantidad</TableHead>
+                          <TableHead className="text-right">Costo unit.</TableHead>
+                          <TableHead>Vence</TableHead>
+                          <TableHead>Ingreso</TableHead>
+                          <TableHead>Ubicación</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {lots.map((lot) => (
+                          <TableRow key={lot.id}>
+                            <TableCell className="font-medium">
+                              {lot.lotNumber || "—"}
+                            </TableCell>
+                            <TableCell>
+                              {warehouseNameById.get(lot.warehouseId) ??
+                                (lot.warehouseId
+                                  ? `Almacén #${lot.warehouseId}`
+                                  : "—")}
+                            </TableCell>
+                            <TableCell className="text-right font-bold">
+                              {lot.currentStock}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {formatMoney(Number(lot.unitCost))}
+                            </TableCell>
+                            <TableCell>{formatDate(lot.expirationDate)}</TableCell>
+                            <TableCell>{formatDate(lot.entryDate)}</TableCell>
+                            <TableCell>{lot.location || "—"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </Section>
+
+              <Section title="Referencias operativas">
+                <p className="text-sm text-muted-foreground">
+                  Esta ficha concentra catálogo, abastecimiento e inventario del SKU.
+                  Usa los accesos rápidos para editar atributos, revisar el tablero de
+                  stock o abrir producción cuando el ítem entre en un ciclo de costeo.
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <Fact
+                    icon={<Warehouse className="h-5 w-5" />}
+                    label="Lotes activos"
+                    value={String(lots.length)}
+                  />
+                  <Fact
+                    icon={<Truck className="h-5 w-5" />}
+                    label="Proveedores activos"
+                    value={String(supplierRels.filter((row) => row.isActive).length)}
+                  />
+                  <Fact
+                    icon={<Tags className="h-5 w-5" />}
+                    label="Atributos"
+                    value={String(attributes.length)}
+                  />
+                </div>
+              </Section>
+            </section>
+          </div>
         </div>
-    );
+      </DialogContent>
+    </Dialog>
+  );
 };
+
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-3">
+      <h4 className="text-xl font-bold text-foreground">{title}</h4>
+      {children}
+    </div>
+  );
+}
+
+function Fact({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/40 p-3">
+      <div className="mt-0.5 shrink-0 text-primary">{icon}</div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm text-muted-foreground">{label}</p>
+        <p className="truncate font-bold text-foreground" title={value}>
+          {value}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function LoadingRow({ label }: { label: string }) {
+  return (
+    <div className="flex items-center py-6 text-muted-foreground">
+      <Loader2 className="h-5 w-5 animate-spin text-primary" />
+      <span className="ml-3 text-sm">{label}</span>
+    </div>
+  );
+}
+
+function EmptyRow({ label }: { label: string }) {
+  return <p className="py-6 text-center text-sm text-muted-foreground">{label}</p>;
+}
+
+function QuickLinks({
+  productId,
+  onNavigate,
+}: {
+  productId: number;
+  onNavigate: (path: string) => void;
+}) {
+  return (
+    <div className="space-y-2 rounded-lg border border-border bg-card p-4 shadow-sm">
+      <p className="text-sm font-semibold text-foreground">Accesos rápidos</p>
+      <div className="flex flex-col gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="justify-start"
+          onClick={() => onNavigate(`/inventory/products/${productId}/attributes`)}
+        >
+          <Tags className="h-4 w-4" />
+          Atributos del producto
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="justify-start"
+          onClick={() => onNavigate("/stock")}
+        >
+          <Warehouse className="h-4 w-4" />
+          Tablero de stock
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="justify-start"
+          onClick={() => onNavigate("/inventory")}
+        >
+          <Package className="h-4 w-4" />
+          Inventario físico / lotes
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="justify-start"
+          onClick={() => onNavigate("/production/orders")}
+        >
+          <Factory className="h-4 w-4" />
+          Órdenes de producción
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="justify-start"
+          onClick={() => onNavigate("/suppliers")}
+        >
+          <Truck className="h-4 w-4" />
+          Proveedores
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default ProductDetailModal;

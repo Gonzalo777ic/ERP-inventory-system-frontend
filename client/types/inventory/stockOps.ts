@@ -4,10 +4,11 @@
  * Quantities are always server/mock-provided — the client must not recompute them.
  */
 
+/** Alineado con inventory `OperationType`. */
 export const OPERATION_TYPES = [
-  "INCOMING",
-  "OUTGOING",
-  "INTERNAL",
+  "RECEIPT",
+  "DELIVERY",
+  "INTERNAL_TRANSFER",
   "ADJUSTMENT",
   "SCRAP",
 ] as const;
@@ -15,9 +16,9 @@ export const OPERATION_TYPES = [
 export type OperationType = (typeof OPERATION_TYPES)[number];
 
 export const OPERATION_TYPE_LABELS: Record<OperationType, string> = {
-  INCOMING: "Recepción",
-  OUTGOING: "Entrega",
-  INTERNAL: "Transferencia interna",
+  RECEIPT: "Recepción",
+  DELIVERY: "Entrega / picking de salida",
+  INTERNAL_TRANSFER: "Transferencia interna",
   ADJUSTMENT: "Ajuste",
   SCRAP: "Scrap",
 };
@@ -192,6 +193,26 @@ export interface StockAdjustmentEntryPoint {
 export interface PickingListQuery {
   search?: string;
   status?: PickingStatus | "OPEN";
+}
+
+export interface CreatePickingLinePayload {
+  productId: number;
+  quantity: number;
+  inventoryItemId?: number | null;
+  lotNumber?: string | null;
+  serialNumber?: string | null;
+  sourceLocationId?: number | null;
+  destinationLocationId?: number | null;
+}
+
+export interface CreatePickingPayload {
+  companyId: number;
+  code: string;
+  operationType: OperationType;
+  sourceWarehouseId: number;
+  destinationWarehouseId?: number | null;
+  notes?: string | null;
+  lines: CreatePickingLinePayload[];
 }
 
 export interface CycleCountListQuery {

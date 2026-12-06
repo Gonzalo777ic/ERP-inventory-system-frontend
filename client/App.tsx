@@ -39,6 +39,7 @@ import Purchases from "./pages/Purchases";
 import ComprasHub from "./pages/ComprasHub";
 import PurchaseOrdersPage from "./pages/purchases/PurchaseOrdersPage";
 import PurchaseReceiptPage from "./pages/purchases/PurchaseReceiptPage";
+import PurchaseReceiptFinalizePage from "./pages/purchases/PurchaseReceiptFinalizePage";
 import PurchaseSettingsPage from "./pages/purchases/PurchaseSettingsPage";
 import RequirementsPage from "./pages/purchases/RequirementsPage";
 import BusinessUnitsPage from "./pages/purchases/BusinessUnitsPage";
@@ -57,7 +58,13 @@ import CarrierInboxPage from "./pages/dispatch/CarrierInboxPage";
 import NearbyCarriersPage from "./pages/dispatch/NearbyCarriersPage";
 import RealtimeLocation from "./pages/RealtimeLocation";
 import Users from "./pages/Users";
-import Clients from "./pages/Clients";
+import ClientsPage from "./pages/sales/ClientsPage";
+import ClientFormPage from "./pages/sales/ClientFormPage";
+import ClientSectorsPage from "./pages/sales/ClientSectorsPage";
+import ClientPriceListsPage from "./pages/sales/ClientPriceListsPage";
+import ProductionOrdersPage from "./pages/production/ProductionOrdersPage";
+import ProductionOrderFormPage from "./pages/production/ProductionOrderFormPage";
+import ProductionOrderDetailPage from "./pages/production/ProductionOrderDetailPage";
 import Partners from "./pages/Partners";
 import Brands from "./pages/Brands";
 import Categories from "./pages/Categories";
@@ -151,6 +158,10 @@ const AppContent = () => {
                   path="/purchases/orders/:orderId/receive"
                   element={<PurchaseReceiptPage />}
                 />
+                <Route
+                  path="/purchases/orders/:orderId/receive/finalize"
+                  element={<PurchaseReceiptFinalizePage />}
+                />
                 <Route path="/purchases/receipts" element={<PurchaseReceiptPage />} />
                 <Route
                   path="/purchases/quotation-compare"
@@ -194,6 +205,9 @@ const AppContent = () => {
                   <Route path="/mrp" element={<MrpHub />} />
                   <Route path="/mrp/boms" element={<BomListPage />} />
                   <Route path="/mrp/orders" element={<ManufacturingOrdersPage />} />
+                  <Route path="/production/orders" element={<ProductionOrdersPage />} />
+                  <Route path="/production/orders/new" element={<ProductionOrderFormPage />} />
+                  <Route path="/production/orders/:id" element={<ProductionOrderDetailPage />} />
                   <Route path="/warehouses" element={<Warehouses />} />
                   <Route path="/suppliers" element={<Suppliers />} />
                   <Route path="/contabilidad" element={<ContabilidadHub />} />
@@ -211,7 +225,7 @@ const AppContent = () => {
                 <Route
                   element={
                     <ProtectedRoute
-                      allowedRoles={["ROLE_ADMIN", "ROLE_SELLER"]}
+                      allowedRoles={["ROLE_ADMIN", "ROLE_SELLER", "ROLE_VENDOR"]}
                     />
                   }
                 >
@@ -228,6 +242,11 @@ const AppContent = () => {
                     element={<SalesOrderDetailPage />}
                   />
                   <Route path="/sales/registry" element={<Sales />} />
+                  <Route path="/sales/clients" element={<ClientsPage />} />
+                  <Route path="/sales/clients/new" element={<ClientFormPage />} />
+                  <Route path="/sales/clients/:id" element={<ClientFormPage />} />
+                  <Route path="/sales/client-sectors" element={<ClientSectorsPage />} />
+                  <Route path="/sales/price-lists" element={<ClientPriceListsPage />} />
                   <Route path="/crm" element={<CrmOpportunitiesPage />} />
                   <Route
                     path="/crm/opportunities/:id"
@@ -260,7 +279,7 @@ const AppContent = () => {
                 >
                   <Route path="/users" element={<Users />} />
                   <Route path="/partners" element={<Partners />} />
-                  <Route path="/clients" element={<Clients />} />
+                  <Route path="/clients" element={<Navigate to="/sales/clients" replace />} />
                   <Route path="/brands" element={<Brands />} />
                   <Route path="/categories" element={<Categories />} />
                   <Route path="/uom" element={<UOM />} />

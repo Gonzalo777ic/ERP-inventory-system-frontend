@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink } from "react-router-dom";
 import { SubMenu } from './SubMenu';
 import { useAuthStore } from '../../store/auth';
+import { useSidebarUi } from './sidebarUi';
 import { 
     Home, Package, DollarSign, Truck, Settings, BarChart3, ShoppingCart, 
     Archive, Users, ClipboardList, Tag, CreditCard, RefreshCw, Map, 
@@ -15,14 +16,15 @@ const ROLE_CLAIM_KEY = "https://valeerp.local/roles";
 export const SidebarNavigation: React.FC = () => {
     const user = useAuthStore(s => s.user);
     const userRoles: string[] = (user as any)?.[ROLE_CLAIM_KEY] || [];
+    const { collapsed } = useSidebarUi();
 
     const isSupplier = userRoles.includes('ROLE_SUPPLIER');
     const isAdmin = userRoles.includes('ROLE_ADMIN');
 
     return (
-        <nav className="mt-6 space-y-2 text-sm">
-            <NavItem to="/apps" label="Aplicaciones" icon={LayoutGrid} />
-            <NavItem to="/dashboard" label="Dashboard" icon={Home} />
+        <nav className={`mt-4 space-y-2 text-sm ${collapsed ? "items-center" : ""}`}>
+            <NavItem to="/apps" label="Aplicaciones" icon={LayoutGrid} collapsed={collapsed} />
+            <NavItem to="/dashboard" label="Dashboard" icon={Home} collapsed={collapsed} />
             
             {}
             <SubMenu label="Inventario" icon={<Package className="h-5 w-5" />}>
@@ -39,6 +41,15 @@ export const SidebarNavigation: React.FC = () => {
                     ] : [])
                 ]}
             </SubMenu>
+
+            {!isSupplier && (
+                <SubMenu label="Producción" icon={<Factory className="h-5 w-5" />}>
+                    {[
+                        { to: "/production/orders", label: "Órdenes de producción", icon: <ClipboardList className="h-4 w-4" /> },
+                        { to: "/mrp", label: "MRP / Manufactura", icon: <Factory className="h-4 w-4" /> },
+                    ]}
+                </SubMenu>
+            )}
 
             <SubMenu label="Compras" icon={<ClipboardList className="h-5 w-5" />}>
                 {[
@@ -62,6 +73,9 @@ export const SidebarNavigation: React.FC = () => {
                 {[
                     ...(!isSupplier ? [
                         { to: "/sales", label: "Ventas (cotiz. / pedidos)", icon: <ClipboardList className="h-4 w-4" /> },
+                        { to: "/sales/clients", label: "Clientes", icon: <Users className="h-4 w-4" /> },
+                        { to: "/sales/client-sectors", label: "Sectores de cliente", icon: <Tag className="h-4 w-4" /> },
+                        { to: "/sales/price-lists", label: "Listas de precios", icon: <CreditCard className="h-4 w-4" /> },
                         { to: "/pos", label: "POS", icon: <LayoutGrid className="h-4 w-4" /> },
                         { to: "/cash", label: "Caja / Sesiones", icon: <Wallet className="h-4 w-4" /> },
                         { to: "/crm", label: "CRM Oportunidades", icon: <Briefcase className="h-4 w-4" /> },
@@ -150,7 +164,7 @@ export const SidebarNavigation: React.FC = () => {
                         { to: "/legal-entities", label: "Entidades Legales (Empresas)", icon: <Briefcase className="h-4 w-4" /> },
                         { to: "/users", label: "Usuarios y Roles", icon: <Users className="h-4 w-4" /> },
                         { to: "/partners", label: "Partners / Contactos", icon: <Contact className="h-4 w-4" /> },
-                        { to: "/clients", label: "Clientes", icon: <Users className="h-4 w-4" /> },
+                        { to: "/sales/clients", label: "Clientes (ventas)", icon: <Users className="h-4 w-4" /> },
                         { to: "/brands", label: "Marcas (Fabricantes)", icon: <Briefcase className="h-4 w-4" /> },
                         { to: "/categories", label: "Clasificación (Categorías)", icon: <Tag className="h-4 w-4" /> },
                         { to: "/uom", label: "Unidades de Medida", icon: <Scale className="h-4 w-4" /> },
@@ -178,11 +192,39 @@ export const SidebarNavigation: React.FC = () => {
     );
 };
 
-function NavItem({ to, label, icon: IconComponent }: { to: string, label: string, icon: any }) {
+function NavItem({
+    to,
+    label,
+    icon: IconComponent,
+    collapsed,
+}: {
+    to: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    collapsed: boolean;
+}) {
     return (
-        <NavLink to={to} className={({ isActive }) => `flex items-center gap-2 rounded-md px-3 py-2 transition-colors font-medium ${isActive ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" : "text-gray-700 hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-700"}`} end>
-            <IconComponent className="h-5 w-5" /> 
-            <span>{label}</span>
+        <NavLink
+            to={to}
+            title={label}
+            aria-label={label}
+            end
+            className={({ isActive }) =>
+                collapsed
+                    ? `mx-auto flex h-10 w-10 items-center justify-center rounded-md transition-colors duration-150 ${
+                          isActive
+                              ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                              : "text-gray-700 hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-700"
+                      }`
+                    : `flex items-center gap-2 rounded-md px-3 py-2 font-medium transition-colors duration-150 ${
+                          isActive
+                              ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                              : "text-gray-700 hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-700"
+                      }`
+            }
+        >
+            <IconComponent className="h-5 w-5" />
+            {!collapsed && <span>{label}</span>}
         </NavLink>
     );
 }

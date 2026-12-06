@@ -34,20 +34,25 @@ export const InternalUserService = {
     },
 
     /**
-     * Obtiene solo los usuarios con el rol de Vendedor.
+     * Vendedores y administradores (admin ve y puede asignarse como vendedor).
      */
     getSellers: async (): Promise<Array<{ id: number; name: string }>> => {
         const users = await InternalUserService.getAll();
-        const SELLER_ROLE_NAME = "ROLE_SELLER"; 
+        const sellerRoles = ["ROLE_SELLER", "ROLE_VENDOR", "ROLE_ADMIN"];
 
         return users
-            .filter(user => user.roles.includes(SELLER_ROLE_NAME))
-            .map(user => ({
-                id: user.id,
-                name: (user.firstName && user.lastName) 
-                    ? `${user.firstName} ${user.lastName}` 
-                    : user.username
-            }));
+            .filter((user) => user.roles.some((role) => sellerRoles.includes(role)))
+            .map((user) => {
+                const base =
+                    user.firstName && user.lastName
+                        ? `${user.firstName} ${user.lastName}`
+                        : user.username;
+                const isAdmin = user.roles.includes("ROLE_ADMIN");
+                return {
+                    id: user.id,
+                    name: isAdmin ? `${base} (Admin)` : base,
+                };
+            });
     },
 
     /**

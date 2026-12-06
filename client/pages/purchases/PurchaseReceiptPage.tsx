@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  CheckCircle,
+  CheckCircle2,
   Loader2,
   PackageCheck,
   Warehouse,
@@ -12,18 +12,13 @@ import { toast } from "sonner";
 import {
   getPurchaseOrderById,
   getPurchaseOrders,
-  receivePurchaseOrder,
 } from "@/api/services/purchase-order";
-import { ProcurementService } from "@/api/services/procurement";
+import { getProducts } from "@/api/services/products";
+import { getProductTotalStock } from "@/api/services/inventory-items";
+import { getAllWarehouses } from "@/api/services/warehouse";
+import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -32,313 +27,387 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { PurchaseOrder } from "@/types/index";
-import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
-import { formatProcurementMoney } from "@/types/inventory/procurement";
-import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
+import type { ProductListItem } from "@/types";
 import { OrderStatusBadge } from "./purchaseLabels";
+import { savePurchaseReceiptDraft } from "./purchaseReceiptDraft";
 
 const ORDERS_QUERY = ["purchase-orders"] as const;
-const RECEIPTS_QUERY = ["purchase-receipts"] as const;
+const WAREHOUSES_QUERY = ["inventory-warehouses"] as const;
+const PRODUCTS_QUERY = ["products"] as const;
+
+function formatQty(value: number): string {
+  return value.toFixed(3);
+}
+
+type DraftMap = Record<number, string>;
 
 export default function PurchaseReceiptPage() {
   const { orderId: orderIdParam } = useParams<{ orderId?: string }>();
-  const focusedId = orderIdParam ? Number(orderIdParam) : null;
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [confirmId, setConfirmId] = useState<number | null>(focusedId);
+  const orderId = orderIdParam ? Number(orderIdParam) : null;
 
+  return orderId ? <PurchaseReceiptDetail orderId={orderId} /> : <PurchaseReceiptList />;
+}
+
+function PurchaseReceiptList() {
+  const navigate = useNavigate();
   const { data: orders = [], isLoading } = useQuery({
     queryKey: ORDERS_QUERY,
-    queryFn: () => getPurchaseOrders(),
+    queryFn: getPurchaseOrders,
+  });
+  const { data: warehouses = [] } = useQuery({
+    queryKey: WAREHOUSES_QUERY,
+    queryFn: getAllWarehouses,
   });
 
-  const { data: receipts = [] } = useQuery({
-    queryKey: RECEIPTS_QUERY,
-    queryFn: () => ProcurementService.listReceipts(),
-  });
-
-  const { data: focusedOrder, isLoading: loadingFocused } = useQuery({
-    queryKey: [...ORDERS_QUERY, focusedId],
-    queryFn: () => getPurchaseOrderById(focusedId!),
-    enabled: focusedId != null && !Number.isNaN(focusedId),
-  });
-
-  const toReceive = useMemo(
-    () => orders.filter((o) => o.status === "CONFIRMADO"),
+  const receivable = useMemo(
+    () => orders.filter((order) => ["CONFIRMADO", "PARCIAL"].includes(order.status)),
     [orders],
   );
 
-  const receiveMutation = useMutation({
-    mutationFn: (id: number) => receivePurchaseOrder(id),
-    onSuccess: (order) => {
-      queryClient.invalidateQueries({ queryKey: ORDERS_QUERY });
-      queryClient.invalidateQueries({ queryKey: RECEIPTS_QUERY });
-      queryClient.invalidateQueries({ queryKey: ["procurement-pipeline"] });
-      toast.success(`OC-${order.id} recibida. Entrada de inventario registrada.`);
-      setConfirmId(null);
-      navigate("/purchases/receipts");
-    },
-    onError: (err: unknown) => {
-      toast.error(
-        err instanceof Error ? err.message : "No se pudo recepcionar",
-      );
-    },
-  });
+  const warehouseName = (warehouseId: number) =>
+    warehouses.find((item) => item.id === warehouseId)?.name ?? "—";
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center p-6 h-64">
+      <div className="flex h-64 items-center justify-center p-6">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <span className="ml-3 text-muted-foreground">Cargando recepciones…</span>
+        <span className="ml-3 text-muted-foreground">Cargando órdenes por recibir…</span>
       </div>
     );
   }
 
   return (
     <div className="p-6 space-y-6">
-      <div className="space-y-1">
-        <Button variant="ghost" size="sm" className="-ml-2 mb-1" asChild>
-          <Link to="/compras">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Compras
-          </Link>
-        </Button>
-        <div className="flex items-center gap-3">
-          <PackageCheck className="h-6 w-6 text-primary" />
-          <h1 className="text-3xl font-bold">Recepción de mercadería</h1>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Solo OC confirmadas. La recepción completa el documento y deja el
-          histórico; no hay baja lógica de libros.
-        </p>
-      </div>
-
+      <HeaderBlock />
       <ComprasSubNav />
 
-      {focusedId != null && (
-        <FocusedOrderPanel
-          order={focusedOrder}
-          loading={loadingFocused}
-          onReceive={() => setConfirmId(focusedId)}
-        />
-      )}
+      <section className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
+        <div className="border-b border-border p-4">
+          <div className="flex items-center gap-3">
+            <PackageCheck className="h-6 w-6 text-primary" />
+            <div>
+              <h2 className="text-2xl font-bold">Órdenes por recibir</h2>
+              <p className="text-sm text-muted-foreground">
+                Solo aparecen O/C confirmadas o con recepción parcial pendiente.
+              </p>
+            </div>
+          </div>
+        </div>
 
-      <section className="space-y-3">
-        <h2 className="text-2xl font-bold flex items-center gap-3">
-          <Warehouse className="h-6 w-6 text-primary" />
-          Pendientes de recepción ({toReceive.length})
-        </h2>
-        <ReceiptCandidates
-          orders={toReceive}
-          onReceive={(id) => setConfirmId(id)}
-        />
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-2xl font-bold">Recepciones publicadas</h2>
-        {receipts.length === 0 ? (
-          <p className="text-center py-10 text-muted-foreground">
-            Aún no hay recepciones registradas.
+        {receivable.length === 0 ? (
+          <p className="py-10 text-center text-muted-foreground">
+            No hay órdenes pendientes de recepción.
           </p>
         ) : (
-          <div className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/50 hover:bg-muted/50">
-                  <TableHead>Recepción</TableHead>
-                  <TableHead>Orden</TableHead>
-                  <TableHead>Almacén</TableHead>
-                  <TableHead>Líneas</TableHead>
-                  <TableHead>Fecha</TableHead>
-                  <TableHead>Estado</TableHead>
+          <Table>
+            <TableHeader className="bg-muted/50">
+              <TableRow>
+                <TableHead>O.C</TableHead>
+                <TableHead>Fecha</TableHead>
+                <TableHead>Fecha aprob.</TableHead>
+                <TableHead>Proveedor</TableHead>
+                <TableHead>Almacén</TableHead>
+                <TableHead>Método</TableHead>
+                <TableHead>Observaciones</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {receivable.map((order) => (
+                <TableRow
+                  key={order.id}
+                  className="cursor-pointer transition-colors duration-150 hover:bg-muted/40"
+                  onClick={() => navigate(`/purchases/orders/${order.id}/receive`)}
+                >
+                  <TableCell className="font-medium">OC-{order.id}</TableCell>
+                  <TableCell>{order.orderDate}</TableCell>
+                  <TableCell>{order.approvalDate ?? "—"}</TableCell>
+                  <TableCell>{order.supplier?.name ?? "—"}</TableCell>
+                  <TableCell>{warehouseName(order.receiptWarehouseId)}</TableCell>
+                  <TableCell>{order.receptionMethod}</TableCell>
+                  <TableCell className="max-w-sm truncate">
+                    {order.observations?.trim() || "—"}
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {receipts.map((r) => (
-                  <TableRow key={r.id} className="transition-colors duration-150">
-                    <TableCell className="font-medium">RCP-{r.id}</TableCell>
-                    <TableCell>
-                      <Link
-                        to={`/purchases/orders`}
-                        className="text-primary underline-offset-2 hover:underline"
-                      >
-                        OC-{r.purchaseOrderId}
-                      </Link>
-                    </TableCell>
-                    <TableCell>{r.warehouseName}</TableCell>
-                    <TableCell>{r.lineCount}</TableCell>
-                    <TableCell>
-                      {new Date(r.receivedAt).toLocaleString("es-PE")}
-                    </TableCell>
-                    <TableCell>
-                      <span className="inline-flex items-center gap-1 text-sm font-medium text-success">
-                        <CheckCircle className="h-4 w-4" />
-                        {r.status}
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </section>
+    </div>
+  );
+}
 
-      <Dialog
-        open={confirmId != null}
-        onOpenChange={(open) => !open && setConfirmId(null)}
-      >
-        <DialogContent className="max-w-sm w-full rounded-xl shadow-2xl">
-          <DialogHeader className="border-b border-border pb-3">
-            <DialogTitle>Confirmar recepción</DialogTitle>
-            <DialogDescription>
-              ¿Recepcionar toda la mercadería de OC-{confirmId}? Se publicará
-              la entrada de inventario y la orden pasará a Recibido.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setConfirmId(null)}>
-              Volver
+function PurchaseReceiptDetail({ orderId }: { orderId: number }) {
+  const navigate = useNavigate();
+  const [warehouseId, setWarehouseId] = useState<number>(0);
+  const [draft, setDraft] = useState<DraftMap>({});
+  const [savedDraft, setSavedDraft] = useState<Record<number, number> | null>(null);
+
+  const { data: order, isLoading } = useQuery({
+    queryKey: [...ORDERS_QUERY, orderId],
+    queryFn: () => getPurchaseOrderById(orderId),
+  });
+  const { data: warehouses = [] } = useQuery({
+    queryKey: WAREHOUSES_QUERY,
+    queryFn: getAllWarehouses,
+  });
+  const { data: products = [] } = useQuery({
+    queryKey: PRODUCTS_QUERY,
+    queryFn: getProducts,
+  });
+  const { data: stocks = {}, isLoading: loadingStocks } = useQuery({
+    queryKey: ["purchase-receipt-stock", orderId],
+    queryFn: async () => {
+      if (!order) return {} as Record<number, number>;
+      const rows = await Promise.all(
+        order.details.map(async (line) => [
+          line.product.id,
+          await getProductTotalStock(line.product.id),
+        ] as const),
+      );
+      return Object.fromEntries(rows);
+    },
+    enabled: !!order,
+  });
+
+  useEffect(() => {
+    if (!order) return;
+    setWarehouseId(order.receiptWarehouseId);
+    setDraft(
+      Object.fromEntries(
+        order.details.map((line) => [line.id, String(line.residualQuantity)]),
+      ),
+    );
+  }, [order]);
+
+  const productById = useMemo(
+    () => new Map(products.map((product) => [product.id, product])),
+    [products],
+  );
+
+  const projectedStock = useMemo(() => {
+    if (!order || !savedDraft) return null;
+    const totalCurrent = order.details.reduce(
+      (sum, line) => sum + (stocks[line.product.id] ?? 0),
+      0,
+    );
+    const totalIncoming = Object.values(savedDraft).reduce((sum, value) => sum + value, 0);
+    const totalResidual = order.details.reduce((sum, line) => {
+      const incoming = savedDraft[line.id] ?? 0;
+      return sum + Math.max(line.residualQuantity - incoming, 0);
+    }, 0);
+    return {
+      totalCurrent,
+      totalIncoming,
+      totalAfter: totalCurrent + totalIncoming,
+      totalResidual,
+    };
+  }, [order, savedDraft, stocks]);
+
+  if (isLoading || !order) {
+    return (
+      <div className="flex h-64 items-center justify-center p-6">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <span className="ml-3 text-muted-foreground">Cargando recepción…</span>
+      </div>
+    );
+  }
+
+  const warehouseName =
+    warehouses.find((warehouse) => warehouse.id === warehouseId)?.name ?? "—";
+
+  const handleSaveQuantities = () => {
+    const next: Record<number, number> = {};
+    for (const line of order.details) {
+      const raw = draft[line.id] ?? "";
+      const quantity = raw.trim() === "" ? 0 : Number(raw);
+      if (!Number.isFinite(quantity) || quantity < 0) {
+        toast.error(`Cantidad inválida en la línea ${line.product.name}.`);
+        return;
+      }
+      if (quantity > line.residualQuantity) {
+        toast.error(`La cantidad a recibir no puede superar el pendiente de ${line.product.name}.`);
+        return;
+      }
+      next[line.id] = quantity;
+    }
+    if (Object.values(next).every((value) => value <= 0)) {
+      toast.error("Ingresa al menos una cantidad a recibir.");
+      return;
+    }
+    setSavedDraft(next);
+    toast.success("Cantidades grabadas. Ya puedes ingresar datos finales.");
+  };
+
+  const handleContinue = () => {
+    if (!savedDraft) {
+      toast.error("Primero graba las cantidades a recibir.");
+      return;
+    }
+    savePurchaseReceiptDraft(orderId, {
+      warehouseId,
+      lines: order.details
+        .map((line) => ({ detailId: line.id, quantity: savedDraft[line.id] ?? 0 }))
+        .filter((line) => line.quantity > 0),
+    });
+    navigate(`/purchases/orders/${orderId}/receive/finalize`);
+  };
+
+  return (
+    <div className="p-6 space-y-6">
+      <HeaderBlock />
+      <ComprasSubNav />
+
+      <div className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
+        <div className="border-b border-border bg-muted/30 p-4">
+          <div className="flex flex-wrap items-center gap-3 justify-between">
+            <div className="space-y-1">
+              <h2 className="text-xl font-bold">
+                Orden de compra {order.id} | Productos a recibir | Almacén {warehouseName}
+              </h2>
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <OrderStatusBadge status={order.status} />
+                <span>Proveedor: {order.supplier?.name ?? "—"}</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <select
+                value={warehouseId}
+                onChange={(event) => setWarehouseId(Number(event.target.value))}
+                className="h-10 rounded-lg border border-border bg-background px-3 text-sm"
+              >
+                {warehouses.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>
+                    {warehouse.name}
+                  </option>
+                ))}
+              </select>
+              <Button variant="outline" asChild>
+                <Link to="/purchases/receipts">Volver a lista de órdenes por recibir</Link>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <div className="border-b border-border bg-primary/5 px-4 py-3 text-sm text-muted-foreground">
+          Revisa las cantidades a recibir de cada producto, presiona{" "}
+          <span className="font-medium text-foreground">Grabar cantidades</span> y luego{" "}
+          <span className="font-medium text-foreground">Ingresar datos finales</span> para publicar la recepción parcial o total.
+        </div>
+
+        <div className="p-4 space-y-4">
+          <Table>
+            <TableHeader className="bg-muted/50">
+              <TableRow>
+                <TableHead>Código</TableHead>
+                <TableHead>Condición</TableHead>
+                <TableHead>U.M.</TableHead>
+                <TableHead className="text-right">Total</TableHead>
+                <TableHead className="text-right">Desp</TableHead>
+                <TableHead className="text-right">Pend</TableHead>
+                <TableHead className="text-right">Stock físico</TableHead>
+                <TableHead className="text-right">Cantidad a recibir</TableHead>
+                <TableHead>Producto</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {order.details.map((line) => {
+                const product = productById.get(line.product.id) as ProductListItem | undefined;
+                return (
+                  <TableRow key={line.id}>
+                    <TableCell className="font-medium">{product?.sku || "—"}</TableCell>
+                    <TableCell>General</TableCell>
+                    <TableCell>{product?.unitOfMeasureName || "—"}</TableCell>
+                    <TableCell className="text-right">{formatQty(line.quantity)}</TableCell>
+                    <TableCell className="text-right">{formatQty(line.receivedQuantity)}</TableCell>
+                    <TableCell className="text-right">{formatQty(line.residualQuantity)}</TableCell>
+                    <TableCell className="text-right">
+                      {loadingStocks ? "…" : formatQty(stocks[line.product.id] ?? 0)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Input
+                        type="number"
+                        step="0.001"
+                        min="0"
+                        max={line.residualQuantity}
+                        value={draft[line.id] ?? ""}
+                        onChange={(event) =>
+                          setDraft((current) => ({ ...current, [line.id]: event.target.value }))
+                        }
+                        className="w-28 text-right"
+                      />
+                    </TableCell>
+                    <TableCell>{line.product.name}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+
+          {projectedStock ? (
+            <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+              <p>
+                Ingreso proyectado:{" "}
+                <span className="font-medium text-foreground">
+                  +{formatQty(projectedStock.totalIncoming)} unidades
+                </span>
+              </p>
+              <p>
+                Stock físico resultante:{" "}
+                <span className="font-medium text-foreground">
+                  {formatQty(projectedStock.totalCurrent)} + {formatQty(projectedStock.totalIncoming)} ={" "}
+                  {formatQty(projectedStock.totalAfter)}
+                </span>
+              </p>
+              <p>
+                Pendiente restante de la OC {order.id}:{" "}
+                <span className="font-medium text-foreground">
+                  {formatQty(projectedStock.totalResidual)}
+                </span>
+              </p>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={handleSaveQuantities}>
+              <CheckCircle2 className="mr-2 h-4 w-4" />
+              Grabar cantidades
             </Button>
             <Button
-              disabled={receiveMutation.isPending}
-              onClick={() =>
-                confirmId != null && receiveMutation.mutate(confirmId)
-              }
+              variant="outline"
+              disabled={!savedDraft}
+              onClick={handleContinue}
             >
-              {receiveMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-              ) : (
-                <PackageCheck className="h-4 w-4 mr-2" />
-              )}
-              Recibir todo
+              <PackageCheck className="mr-2 h-4 w-4" />
+              Ingresar datos finales
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-function FocusedOrderPanel({
-  order,
-  loading,
-  onReceive,
-}: {
-  order: PurchaseOrder | undefined;
-  loading: boolean;
-  onReceive: () => void;
-}) {
-  if (loading) {
-    return (
-      <div className="flex items-center p-4 rounded-lg border border-border bg-card">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <span className="ml-3 text-muted-foreground">Cargando OC…</span>
-      </div>
-    );
-  }
-  if (!order) {
-    return (
-      <p className="text-sm text-destructive">Orden no encontrada.</p>
-    );
-  }
-  return (
-    <div className="rounded-lg border border-border bg-card p-4 shadow-xl space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm text-muted-foreground">Orden enfocada</p>
-          <h3 className="text-xl font-bold">
-            OC-{order.id} · {order.supplier?.name}
-          </h3>
+          </div>
         </div>
-        <OrderStatusBadge status={order.status} />
       </div>
-      <OrderLines order={order} />
-      {order.status === "CONFIRMADO" && (
-        <Button onClick={onReceive} className="shadow-md">
-          <PackageCheck className="mr-2 h-4 w-4" />
-          Recibir esta orden
-        </Button>
-      )}
     </div>
   );
 }
 
-function ReceiptCandidates({
-  orders,
-  onReceive,
-}: {
-  orders: PurchaseOrder[];
-  onReceive: (id: number) => void;
-}) {
-  if (orders.length === 0) {
-    return (
-      <p className="text-center py-10 text-muted-foreground">
-        No hay órdenes confirmadas pendientes de recepción.
-      </p>
-    );
-  }
+function HeaderBlock() {
   return (
-    <div className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-muted/50 hover:bg-muted/50">
-            <TableHead>Orden</TableHead>
-            <TableHead>Proveedor</TableHead>
-            <TableHead>Entrega</TableHead>
-            <TableHead className="text-right">Monto</TableHead>
-            <TableHead className="text-right">Acción</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {orders.map((order) => (
-            <TableRow key={order.id} className="transition-colors duration-150">
-              <TableCell className="font-medium">OC-{order.id}</TableCell>
-              <TableCell>{order.supplier?.name}</TableCell>
-              <TableCell>{order.deliveryDate}</TableCell>
-              <TableCell className="font-bold text-right">
-                {formatProcurementMoney(order.totalAmount ?? 0)}
-              </TableCell>
-              <TableCell className="text-right">
-                <Button size="sm" onClick={() => onReceive(order.id)}>
-                  <PackageCheck className="h-4 w-4 mr-1" />
-                  Recibir
-                </Button>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  );
-}
-
-function OrderLines({ order }: { order: PurchaseOrder }) {
-  return (
-    <div className="rounded-lg border border-border overflow-hidden">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-muted/50 hover:bg-muted/50">
-            <TableHead>Producto</TableHead>
-            <TableHead className="text-right">Cant.</TableHead>
-            <TableHead className="text-right">Costo</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {order.details.map((line) => (
-            <TableRow key={line.id}>
-              <TableCell className="font-medium">
-                {line.product?.name ?? "—"}
-              </TableCell>
-              <TableCell className="text-right">{line.quantity}</TableCell>
-              <TableCell className="font-bold text-right">
-                {formatProcurementMoney(line.unitCost)}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+    <div className="space-y-1">
+      <Button variant="ghost" size="sm" className="-ml-2 mb-1" asChild>
+        <Link to="/compras">
+          <ArrowLeft className="mr-2 h-4 w-4" />
+          Compras
+        </Link>
+      </Button>
+      <div className="flex items-center gap-3">
+        <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <Warehouse className="h-5 w-5" />
+        </span>
+        <div>
+          <h1 className="text-3xl font-bold">Recepción de compras</h1>
+          <p className="text-sm text-muted-foreground">
+            Recepción parcial o total de órdenes confirmadas, sin borrar histórico.
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

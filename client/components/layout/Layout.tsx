@@ -1,63 +1,145 @@
 import { Link, Outlet, useNavigate } from "react-router-dom";
-import { LayoutGrid } from "lucide-react";
+import { LayoutGrid, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useAuthStore } from "../../store/auth";
 import { ThemeToggle } from "./ThemeToggle";
 import { SidebarNavigation } from "./SidebarNavigation";
+import {
+  SIDEBAR_WIDTH_COLLAPSED_PX,
+  SIDEBAR_WIDTH_EXPANDED_PX,
+  SidebarFlyout,
+  SidebarUiProvider,
+  useSidebarUi,
+} from "./sidebarUi";
+import { Button } from "../ui/button";
 
 export default function Layout() {
   return (
-    <div className="h-screen w-full overflow-hidden grid grid-rows-[auto_1fr] lg:grid-cols-[280px_1fr] lg:grid-rows-1">
-      
-      <aside className="hidden lg:flex flex-col border-r bg-gray-100 dark:bg-gray-900 overflow-y-auto h-full">
-        <div className="p-4 sticky top-0 bg-gray-100 dark:bg-gray-900 z-10">
-            <Brand />
+    <SidebarUiProvider>
+      <Shell />
+      <SidebarFlyout />
+    </SidebarUiProvider>
+  );
+}
+
+function Shell() {
+  const { collapsed, toggleCollapsed } = useSidebarUi();
+  const sidebarWidth = collapsed
+    ? SIDEBAR_WIDTH_COLLAPSED_PX
+    : SIDEBAR_WIDTH_EXPANDED_PX;
+
+  return (
+    <div className="flex h-screen w-full overflow-hidden">
+      <aside
+        className="hidden h-full shrink-0 flex-col overflow-y-auto border-r border-border bg-muted/40 transition-[width] duration-150 lg:flex"
+        style={{ width: sidebarWidth }}
+      >
+        <div
+          className={`sticky top-0 z-10 bg-muted/40 p-3 ${
+            collapsed ? "flex flex-col items-center gap-2" : "flex items-center gap-2"
+          }`}
+        >
+          <Brand compact={collapsed} />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={`h-9 w-9 ${collapsed ? "" : "ml-auto"}`}
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? "Expandir barra lateral" : "Colapsar barra lateral"}
+            title={collapsed ? "Expandir" : "Colapsar"}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-5 w-5" />
+            ) : (
+              <PanelLeftClose className="h-5 w-5" />
+            )}
+          </Button>
         </div>
-        <div className="px-4 pb-4">
-            <SidebarNavigation />
+        <div className={collapsed ? "px-2 pb-4" : "px-4 pb-4"}>
+          <SidebarNavigation />
         </div>
       </aside>
 
-      <div className="flex flex-col h-full overflow-hidden">
-        <Header />
-        
-        <main className="flex-1 p-4 md:p-6 bg-gray-50 dark:bg-gray-800 overflow-y-auto">
-          <Outlet /> 
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <Header onToggleSidebar={toggleCollapsed} collapsed={collapsed} />
+        <main className="flex-1 overflow-y-auto bg-background p-4 md:p-6">
+          <Outlet />
         </main>
       </div>
     </div>
   );
 }
 
-function Brand() {
+function Brand({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <Link
+        to="/apps"
+        className="flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-150 hover:opacity-90"
+        aria-label="Ir a Aplicaciones"
+        title="ValeERP"
+      >
+        <img
+          src="/valeerp-mark.png"
+          alt=""
+          className="h-9 w-9 rounded-lg object-cover"
+        />
+      </Link>
+    );
+  }
+
   return (
     <Link
       to="/apps"
-      className="flex items-center gap-3 text-lg font-semibold text-foreground transition-colors duration-150 hover:text-primary"
+      className="flex min-w-0 items-center gap-3 text-lg font-semibold text-foreground transition-colors duration-150 hover:text-primary"
       aria-label="Ir a Aplicaciones"
     >
       <img
         src="/valeerp-mark.png"
         alt=""
-        className="h-9 w-9 rounded-lg object-cover"
+        className="h-9 w-9 shrink-0 rounded-lg object-cover"
       />
-      <span className="tracking-tight">ValeERP</span>
+      <span className="truncate tracking-tight">ValeERP</span>
     </Link>
   );
 }
 
-function Header() {
+function Header({
+  onToggleSidebar,
+  collapsed,
+}: {
+  onToggleSidebar: () => void;
+  collapsed: boolean;
+}) {
   const navigate = useNavigate();
-  const user = useAuthStore((s) => s.user); 
+  const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
-  
+
   return (
-    <header className="flex-shrink-0 z-10 border-b bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/60 dark:bg-gray-900/95 dark:border-gray-700 h-16 flex items-center">
-      <div className="flex items-center justify-between gap-2 px-4 w-full">
-        <div className="lg:hidden flex items-center gap-2">
+    <header className="z-10 flex h-16 flex-shrink-0 items-center border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60">
+      <div className="flex w-full items-center justify-between gap-2 px-4">
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="hidden h-9 w-9 lg:inline-flex"
+            onClick={onToggleSidebar}
+            aria-label={collapsed ? "Expandir barra lateral" : "Colapsar barra lateral"}
+            title={collapsed ? "Expandir" : "Colapsar"}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-5 w-5" />
+            ) : (
+              <PanelLeftClose className="h-5 w-5" />
+            )}
+          </Button>
+          <div className="flex items-center gap-2 lg:hidden">
             <Brand />
+          </div>
         </div>
-        
-        <div className="flex items-center gap-3 ml-auto">
+
+        <div className="ml-auto flex items-center gap-3">
           <Link
             to="/apps"
             className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
@@ -67,17 +149,20 @@ function Header() {
             <span className="hidden md:inline">Apps</span>
           </Link>
           <ThemeToggle />
-          <div className="hidden sm:flex items-center gap-3 pl-3 border-l dark:border-gray-700">
+          <div className="hidden items-center gap-3 border-l border-border pl-3 sm:flex">
             <div className="flex flex-col items-end">
-                 <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{user?.name || user?.email?.split('@')[0] || "Usuario"}</span>
-                 <span className="text-xs text-gray-500 dark:text-gray-400">{user?.email}</span>
+              <span className="text-sm font-medium text-foreground">
+                {user?.name || user?.email?.split("@")[0] || "Usuario"}
+              </span>
+              <span className="text-xs text-muted-foreground">{user?.email}</span>
             </div>
             <button
+              type="button"
               onClick={() => {
-                logout(); 
+                logout();
                 navigate("/login", { replace: true });
               }}
-              className="ml-2 rounded-md border border-gray-200 px-3 py-1.5 text-sm font-medium bg-white text-gray-700 hover:bg-gray-50 hover:text-red-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 transition-colors"
+              className="ml-2 rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted hover:text-destructive"
             >
               Salir
             </button>

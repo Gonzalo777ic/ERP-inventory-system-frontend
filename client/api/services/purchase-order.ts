@@ -17,7 +17,7 @@ type OrderWire = {
   receiptConditionId: number; voucherTypeId: number; paymentTermId: number; taxRateId: number; contact?: string | null;
   phone?: string | null; deliveryTimeLabel?: string | null; language?: string | null; reference?: string | null;
   economicConditions?: string | null; supplierAddress?: string | null; receiptAddress?: string | null; observations?: string | null;
-  totalAmount: MoneyWire; status: OrderStatus; lines: DetailWire[];
+  totalAmount: MoneyWire; status: OrderStatus; totalResidualQuantity?: number | null; lines: DetailWire[];
 };
 
 function supplierStub(id: number, name: string): Supplier {
@@ -34,6 +34,7 @@ function mapOrder(raw: OrderWire): PurchaseOrder {
     legalEntityId: raw.legalEntityId,
     supplier: supplierStub(raw.supplierId, raw.supplierName),
     orderDate: raw.orderDate,
+    approvalDate: null,
     deliveryDate: raw.deliveryDate,
     orderType: raw.orderType,
     orderSubtype: raw.orderSubtype,
@@ -56,6 +57,7 @@ function mapOrder(raw: OrderWire): PurchaseOrder {
     totalAmount: raw.totalAmount?.amount ?? 0,
     totalAmountCurrency: raw.totalAmount?.currency ?? "PEN",
     status: raw.status,
+    totalResidualQuantity: raw.totalResidualQuantity ?? undefined,
     details: (raw.lines ?? []).map((line) => ({
       id: line.id,
       product: productStub(line.productId, line.productName),
@@ -130,4 +132,20 @@ export const updateOrderStatus = async (id: number, currentStatus: OrderStatus, 
   return getPurchaseOrderById(id);
 };
 export const cancelPurchaseOrder = async (id: number): Promise<PurchaseOrder> => mapOrder((await http.post<OrderWire>(`${base}/${id}/cancel`)).data);
-export const receivePurchaseOrder = async (id: number, warehouseId: number): Promise<PurchaseOrder> => mapOrder((await http.post<OrderWire>(`${base}/${id}/receive`, { warehouseId })).data);
+export type ReceivePurchaseOrderPayload = {
+  warehouseId: number;
+  lines?: Array<{ detailId: number; quantity: number }>;
+  operationDate?: string;
+  accountingPeriod?: string;
+  localName?: string;
+  documentType?: string;
+  documentSeries?: string;
+  documentNumber?: string;
+  observations?: string;
+};
+
+export const receivePurchaseOrder = async (id: number, payload: ReceivePurchaseOrderPayload): Promise<PurchaseOrder> =>
+  mapOrder((await http.post<OrderWire>(`${base}/${id}/receive`, payload)).data);
+
+export const reopenPurchaseOrderToDraft = async (id: number): Promise<PurchaseOrder> =>
+  mapOrder((await http.post<OrderWire>(`${base}/${id}/reopen-draft`)).data);

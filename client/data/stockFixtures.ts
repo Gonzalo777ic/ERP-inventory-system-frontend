@@ -127,7 +127,7 @@ export const PICKING_FIXTURES: readonly PickingResponse[] = [
   {
     id: 1,
     name: "WH/IN/00018",
-    operationType: "INCOMING",
+    operationType: "RECEIPT",
     status: "CONFIRMED",
     sourceLocationCode: "Partners/Vendors",
     destLocationCode: "LIM/Input",
@@ -155,7 +155,7 @@ export const PICKING_FIXTURES: readonly PickingResponse[] = [
   {
     id: 2,
     name: "WH/OUT/00041",
-    operationType: "OUTGOING",
+    operationType: "DELIVERY",
     status: "CONFIRMED",
     sourceLocationCode: "LIM/Stock",
     destLocationCode: "Customers",
@@ -183,7 +183,7 @@ export const PICKING_FIXTURES: readonly PickingResponse[] = [
   {
     id: 3,
     name: "WH/INT/00007",
-    operationType: "INTERNAL",
+    operationType: "INTERNAL_TRANSFER",
     status: "DRAFT",
     sourceLocationCode: "LIM/Stock",
     destLocationCode: "ARE/Stock",
@@ -211,7 +211,7 @@ export const PICKING_FIXTURES: readonly PickingResponse[] = [
   {
     id: 4,
     name: "WH/OUT/00038",
-    operationType: "OUTGOING",
+    operationType: "DELIVERY",
     status: "DONE",
     sourceLocationCode: "LIM/Stock",
     destLocationCode: "Customers",
