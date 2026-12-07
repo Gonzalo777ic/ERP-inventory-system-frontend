@@ -30,6 +30,7 @@ import StockReportPage from "./pages/reports/StockReportPage";
 import ArReportPage from "./pages/reports/ArReportPage";
 import MrpHub from "./pages/mrp/MrpHub";
 import BomListPage from "./pages/mrp/BomListPage";
+import MrpProjectionPage from "./pages/mrp/MrpProjectionPage";
 import ManufacturingOrdersPage from "./pages/mrp/ManufacturingOrdersPage";
 import Alerts from "./pages/Alerts";
 import Suppliers from "./pages/Suppliers";
@@ -203,7 +204,9 @@ const AppContent = () => {
                   <Route path="/inventory/pickings" element={<StockPickings />} />
                   <Route path="/inventory/adjustments" element={<StockAdjustments />} />
                   <Route path="/mrp" element={<MrpHub />} />
-                  <Route path="/mrp/boms" element={<BomListPage />} />
+                  <Route path="/mrp/recipes" element={<BomListPage />} />
+                  <Route path="/mrp/boms" element={<Navigate to="/mrp/recipes" replace />} />
+                  <Route path="/mrp/projection" element={<MrpProjectionPage />} />
                   <Route path="/mrp/orders" element={<ManufacturingOrdersPage />} />
                   <Route path="/production/orders" element={<ProductionOrdersPage />} />
                   <Route path="/production/orders/new" element={<ProductionOrderFormPage />} />

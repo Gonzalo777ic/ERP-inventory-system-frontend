@@ -12,7 +12,8 @@ const MOCK_LATENCY_MS = 160;
 
 export const quotationCompareQueryKeys = {
   all: ["quotation-compare"] as const,
-  list: () => [...quotationCompareQueryKeys.all, "list"] as const,
+  list: (requirementId?: number | null) =>
+    [...quotationCompareQueryKeys.all, "list", requirementId ?? "all"] as const,
 };
 
 export { COMPARE_QUERY_STALE_MS };
@@ -60,10 +61,15 @@ async function listFromFixtures(): Promise<Quotation[]> {
  * Loads RFQs for the comparative view: inventory purchasing API when
  * reachable, otherwise local fixtures. Never touches sales/accounting.
  */
-export async function listQuotationsForCompare(): Promise<QuotationCompareLoadResult> {
+export async function listQuotationsForCompare(
+  requirementId?: number | null,
+): Promise<QuotationCompareLoadResult> {
   let usedApi = true;
   const quotations = await tryRequest(
-    () => getQuotations().then((data) => ({ data })),
+    () =>
+      getQuotations(
+        requirementId != null ? { requirementId } : undefined,
+      ).then((data) => ({ data })),
     async () => {
       usedApi = false;
       return listFromFixtures();
@@ -71,7 +77,11 @@ export async function listQuotationsForCompare(): Promise<QuotationCompareLoadRe
   );
 
   const normalized = quotations.map(normalizeQuotation);
-  const comparable = filterComparableQuotations(normalized);
+  const scoped =
+    requirementId == null
+      ? normalized
+      : normalized.filter((q) => q.requirementId === requirementId);
+  const comparable = filterComparableQuotations(scoped);
 
   if (comparable.length >= 2) {
     return {
@@ -81,6 +91,9 @@ export async function listQuotationsForCompare(): Promise<QuotationCompareLoadRe
   }
 
   if (comparable.length === 0) {
+    if (requirementId != null) {
+      return { quotations: [], source: usedApi ? "api" : "fixture" };
+    }
     return {
       quotations: filterComparableQuotations(await listFromFixtures()),
       source: "fixture",

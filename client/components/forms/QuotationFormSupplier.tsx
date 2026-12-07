@@ -31,12 +31,19 @@ const formSchema = z.object({
 
 interface Props {
   supplierId: number;
+  requirementId?: number | null;
   initialData?: Quotation;
   onSubmit: (data: QuotationPayload) => void;
   isLoading: boolean;
 }
 
-export const QuotationFormSupplier: React.FC<Props> = ({ supplierId, initialData, onSubmit, isLoading }) => {
+export const QuotationFormSupplier: React.FC<Props> = ({
+  supplierId,
+  requirementId,
+  initialData,
+  onSubmit,
+  isLoading,
+}) => {
   const { data: products } = useQuery({ queryKey: ['products'], queryFn: getProducts });
 
 
@@ -86,10 +93,9 @@ export const QuotationFormSupplier: React.FC<Props> = ({ supplierId, initialData
 
     const payload: QuotationPayload = {
       supplierId: supplierId,
+      requirementId: requirementId ?? initialData?.requirementId ?? null,
       requestDate: new Date().toISOString().split('T')[0],
-
-
-      status: initialData ? initialData.status : 'BORRADOR', 
+      status: initialData ? initialData.status : 'BORRADOR',
       notes: values.notes,
       details: values.details.map((d: any) => ({
         productId: d.isNewProduct ? null : (d.productId ? Number(d.productId) : null),

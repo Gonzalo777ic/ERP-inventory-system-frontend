@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardList, Loader2, Plus, Settings } from "lucide-react";
+import { ClipboardList, GitCompareArrows, Loader2, Plus, Settings } from "lucide-react";
 import { toast } from "sonner";
 import {
   BusinessUnitService,
@@ -13,6 +13,7 @@ import {
 import { LegalEntityService } from "@/api/services/legalEntityService";
 import { getPurchaseOrders } from "@/api/services/purchase-order";
 import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
+import { RequirementQuotationDialog } from "@/components/compras/RequirementQuotationDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,6 +59,7 @@ export default function RequirementsPage() {
   const [legalEntityId, setLegalEntityId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [quotationRequirementId, setQuotationRequirementId] = useState<number | null>(null);
 
   const entitiesQuery = useQuery({ queryKey: ["legal-entities"], queryFn: LegalEntityService.getAll });
   const entities = entitiesQuery.data ?? [];
@@ -81,9 +83,15 @@ export default function RequirementsPage() {
     <div className="space-y-6 p-6">
       <ComprasSubNav />
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3">
-          <ClipboardList className="h-6 w-6 text-primary" />
-          <h1 className="text-3xl font-bold">Requerimientos</h1>
+        <div className="space-y-1">
+          <div className="flex items-center gap-3">
+            <ClipboardList className="h-6 w-6 text-primary" />
+            <h1 className="text-3xl font-bold">Requerimientos</h1>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Solicitudes internas. Al abrirlas se generan cotizaciones de
+            proveedores; el comparativo elige la oferta y nace la orden de compra.
+          </p>
         </div>
         <div className="flex flex-wrap gap-3">
           <Button asChild variant="outline">
@@ -133,7 +141,8 @@ export default function RequirementsPage() {
                 <TableHead>Unidad</TableHead>
                 <TableHead>Solicitante</TableHead>
                 <TableHead>Descripción</TableHead>
-                <TableHead>Órdenes</TableHead>
+                <TableHead className="text-right">Cotizaciones</TableHead>
+                <TableHead className="text-right">Órdenes</TableHead>
                 <TableHead>Estado</TableHead>
               </TableRow>
             </TableHeader>
@@ -144,6 +153,7 @@ export default function RequirementsPage() {
                   <TableCell className="font-medium">{row.businessUnitName}</TableCell>
                   <TableCell>{row.requester}</TableCell>
                   <TableCell className="max-w-md truncate">{row.description}</TableCell>
+                  <TableCell className="text-right font-bold">{row.linkedQuotations ?? 0}</TableCell>
                   <TableCell className="text-right font-bold">{row.linkedOrders}</TableCell>
                   <TableCell>
                     <Badge variant={statusVariant(row.status)}>{row.statusLabel}</Badge>
@@ -172,11 +182,27 @@ export default function RequirementsPage() {
         detail={detailQuery.data}
         loading={detailQuery.isLoading}
         onClose={() => setSelectedId(null)}
+        onCreateQuotation={() => {
+          if (selectedId != null) setQuotationRequirementId(selectedId);
+        }}
         onChanged={() => {
           queryClient.invalidateQueries({ queryKey: ["purchase-requirements", activeId] });
           queryClient.invalidateQueries({ queryKey: ["purchase-requirement", selectedId] });
         }}
       />
+
+      {detailQuery.data?.summary && quotationRequirementId != null ? (
+        <RequirementQuotationDialog
+          open={quotationRequirementId != null}
+          requirementId={quotationRequirementId}
+          requirementDescription={detailQuery.data.summary.description}
+          onClose={() => setQuotationRequirementId(null)}
+          onCreated={() => {
+            queryClient.invalidateQueries({ queryKey: ["purchase-requirements", activeId] });
+            queryClient.invalidateQueries({ queryKey: ["purchase-requirement", selectedId] });
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -284,12 +310,14 @@ function RequirementDetailDialog({
   detail,
   loading,
   onClose,
+  onCreateQuotation,
   onChanged,
 }: {
   open: boolean;
   detail: RequirementDetail | undefined;
   loading: boolean;
   onClose: () => void;
+  onCreateQuotation: () => void;
   onChanged: () => void;
 }) {
   const [orderId, setOrderId] = useState("");
@@ -363,10 +391,60 @@ function RequirementDetailDialog({
               {summary.status === "DRAFT" && (
                 <Button onClick={() => openReq.mutate()} disabled={openReq.isPending}>Abrir</Button>
               )}
+              {summary.status === "OPEN" && (
+                <>
+                  <Button onClick={onCreateQuotation}>
+                    <Plus className="h-4 w-4" />
+                    Nueva cotización
+                  </Button>
+                  <Button asChild variant="outline">
+                    <Link to={`/purchases/quotation-compare?requirementId=${summary.id}`}>
+                      <GitCompareArrows className="h-4 w-4" />
+                      Comparativo
+                    </Link>
+                  </Button>
+                </>
+              )}
               {summary.status !== "CANCELLED" && (
                 <Button variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
                   Anular
                 </Button>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <h2 className="text-lg font-semibold">Cotizaciones del requerimiento</h2>
+              {(detail?.quotations ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Aún no hay cotizaciones. Ábrelo y crea ofertas por proveedor.
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Empresa</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead className="text-right">Total</TableHead>
+                      <TableHead />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(detail?.quotations ?? []).map((row) => (
+                      <TableRow key={row.id}>
+                        <TableCell className="font-medium">{row.supplierName}</TableCell>
+                        <TableCell>{row.status}</TableCell>
+                        <TableCell className="text-right font-bold">
+                          {row.totalEstimated} {row.currency}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button asChild size="sm" variant="outline">
+                            <Link to={`/quotations?highlight=${row.id}`}>Ver</Link>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </div>
 

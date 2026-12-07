@@ -1,16 +1,12 @@
 import { NavLink } from "react-router-dom";
-import { ClipboardList, Factory, Layers } from "lucide-react";
+import { Activity, ClipboardList, Layers, Package } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
-  { to: "/mrp", label: "Resumen", icon: Factory, end: true },
-  { to: "/mrp/boms", label: "Listas de materiales", icon: Layers, end: false },
-  {
-    to: "/mrp/orders",
-    label: "Órdenes de fabricación",
-    icon: ClipboardList,
-    end: false,
-  },
+  { to: "/mrp", label: "Productos terminados", icon: Package, end: true },
+  { to: "/mrp/recipes", label: "Recetas", icon: Layers, end: false },
+  { to: "/mrp/projection", label: "Proyección y reposición", icon: Activity, end: false },
+  { to: "/mrp/orders", label: "Órdenes de fabricación", icon: ClipboardList, end: false },
 ] as const;
 
 export function MrpSubNav() {

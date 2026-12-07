@@ -7,8 +7,9 @@ import { ProcurementService } from "./procurement";
 
 export const getQuotations = async (params?: {
   supplierId?: number;
+  requirementId?: number;
 }): Promise<Quotation[]> =>
-  ProcurementService.listQuotations(params?.supplierId);
+  ProcurementService.listQuotations(params?.supplierId, params?.requirementId);
 
 export const getQuotationById = async (id: number): Promise<Quotation> =>
   ProcurementService.getQuotation(id);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -221,9 +221,15 @@ function SideBySideCards({
 }
 
 export default function QuotationCompare() {
+  const [searchParams] = useSearchParams();
+  const requirementIdRaw = searchParams.get("requirementId");
+  const requirementId = requirementIdRaw ? Number(requirementIdRaw) : null;
+  const requirementFilter =
+    requirementId != null && Number.isFinite(requirementId) ? requirementId : null;
+
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: quotationCompareQueryKeys.list(),
-    queryFn: listQuotationsForCompare,
+    queryKey: quotationCompareQueryKeys.list(requirementFilter),
+    queryFn: () => listQuotationsForCompare(requirementFilter),
     staleTime: COMPARE_QUERY_STALE_MS,
   });
 
@@ -269,10 +275,45 @@ export default function QuotationCompare() {
   const filteredRows = useMemo(() => {
     if (!search) return matrix.rows;
     return matrix.rows.filter((row) => {
-      const hay = `${row.productName} ${row.sku ?? ""}`.toLowerCase();
-      return hay.includes(search);
+      const productHay = `${row.productName} ${row.sku ?? ""}`.toLowerCase();
+      if (productHay.includes(search)) return true;
+      return matrix.columns.some((col) => {
+        const cell = row.cellsByQuotationId[col.quotationId];
+        const company = col.supplierName.toLowerCase();
+        const total =
+          col.totalEstimated == null ? "" : String(col.totalEstimated);
+        const line =
+          cell == null
+            ? ""
+            : `${cell.unitPrice} ${cell.lineTotal} ${cell.quantity}`;
+        return (
+          company.includes(search) ||
+          total.includes(search) ||
+          line.includes(search)
+        );
+      });
     });
-  }, [matrix.rows, search]);
+  }, [matrix.rows, matrix.columns, search]);
+
+  const filteredColumns = useMemo(() => {
+    if (!search) return matrix.columns;
+    const matchingIds = new Set(
+      filteredRows.flatMap((row) =>
+        Object.keys(row.cellsByQuotationId).map(Number),
+      ),
+    );
+    const byCompany = matrix.columns.filter((col) => {
+      const company = col.supplierName.toLowerCase();
+      const total =
+        col.totalEstimated == null ? "" : String(col.totalEstimated);
+      return (
+        company.includes(search) ||
+        total.includes(search) ||
+        matchingIds.has(col.quotationId)
+      );
+    });
+    return byCompany.length > 0 ? byCompany : matrix.columns;
+  }, [matrix.columns, filteredRows, search]);
 
   const toggleQuotation = (id: number, checked: boolean) => {
     setSelectedIds((prev) => {
@@ -308,9 +349,14 @@ export default function QuotationCompare() {
             <h1 className="text-3xl font-bold">Comparativo de cotizaciones</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Compara líneas RFQ por producto y precio unitario. Solo lectura
-            local de abastecimiento; sin ventas ni contabilidad.
+            Compara ítems, totales y empresa. Busca por producto, proveedor o
+            importe. La oferta elegida puede convertirse en orden de compra.
           </p>
+          {requirementFilter != null ? (
+            <Badge variant="info" className="border-0">
+              Requerimiento #{requirementFilter}
+            </Badge>
+          ) : null}
           {source === "fixture" ? (
             <Badge variant="warning">Usando fixtures locales</Badge>
           ) : null}
@@ -327,9 +373,9 @@ export default function QuotationCompare() {
           <Input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Filtrar producto…"
+            placeholder="Buscar producto, empresa o total…"
             className="pl-9"
-            aria-label="Filtrar productos del comparativo"
+            aria-label="Buscar en el comparativo"
           />
         </div>
       </div>
@@ -341,7 +387,9 @@ export default function QuotationCompare() {
         </div>
         {!quotations || quotations.length === 0 ? (
           <p className="text-center py-6 text-muted-foreground">
-            No hay RFQ comparables (ENVIADO / RESPONDIDO / APROBADO).
+            {requirementFilter != null
+              ? "Este requerimiento aún no tiene cotizaciones comparables."
+              : "No hay cotizaciones comparables (ENVIADO / RESPONDIDO / APROBADO)."}
           </p>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -381,10 +429,10 @@ export default function QuotationCompare() {
           <TabsTrigger value="cards">Vista lado a lado</TabsTrigger>
         </TabsList>
         <TabsContent value="table" className="space-y-3">
-          <MatrixTable columns={matrix.columns} rows={filteredRows} />
+          <MatrixTable columns={filteredColumns} rows={filteredRows} />
         </TabsContent>
         <TabsContent value="cards" className="space-y-3">
-          <SideBySideCards columns={matrix.columns} rows={filteredRows} />
+          <SideBySideCards columns={filteredColumns} rows={filteredRows} />
         </TabsContent>
       </Tabs>
     </div>

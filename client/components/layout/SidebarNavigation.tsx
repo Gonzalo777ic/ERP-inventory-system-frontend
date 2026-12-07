@@ -8,7 +8,7 @@ import {
     Archive, Users, ClipboardList, Tag, CreditCard, RefreshCw, Map, 
     PackageOpen, Scale, Ruler, Percent, Megaphone, Clock, AlertTriangle, 
     Briefcase, Warehouse, Wallet, ClipboardCheck, FileSignature, Activity,
-    LayoutGrid, Contact, GitCompareArrows, FileText, PackageCheck, Factory, BookOpen, MapPin, IdCard
+    LayoutGrid, Contact, GitCompareArrows, FileText, PackageCheck, Factory, BookOpen, MapPin, IdCard, Layers
 } from 'lucide-react'; 
 
 const ROLE_CLAIM_KEY = "https://valeerp.local/roles";
@@ -36,7 +36,6 @@ export const SidebarNavigation: React.FC = () => {
                         { to: "/inventory/pickings", label: "Pickings", icon: <PackageOpen className="h-4 w-4" /> },
                         { to: "/inventory/adjustments", label: "Ajustes / conteos", icon: <ClipboardCheck className="h-4 w-4" /> },
                         { to: "/inventory", label: "Inventario Físico (Lotes)", icon: <Archive className="h-4 w-4" /> },
-                        { to: "/mrp", label: "MRP / Manufactura", icon: <Factory className="h-4 w-4" /> },
                         { to: "/warehouses", label: "Almacenes y Ubicaciones", icon: <Warehouse className="h-4 w-4" /> },
                     ] : [])
                 ]}
@@ -46,22 +45,34 @@ export const SidebarNavigation: React.FC = () => {
                 <SubMenu label="Producción" icon={<Factory className="h-5 w-5" />}>
                     {[
                         { to: "/production/orders", label: "Órdenes de producción", icon: <ClipboardList className="h-4 w-4" /> },
-                        { to: "/mrp", label: "MRP / Manufactura", icon: <Factory className="h-4 w-4" /> },
+                    ]}
+                </SubMenu>
+            )}
+
+            {!isSupplier && (
+                <SubMenu label="MRP" icon={<Factory className="h-5 w-5" />}>
+                    {[
+                        { to: "/mrp", label: "Productos terminados", icon: <Package className="h-4 w-4" /> },
+                        { to: "/mrp/recipes", label: "Recetas", icon: <Layers className="h-4 w-4" /> },
+                        { to: "/mrp/projection", label: "Proyección y reposición", icon: <Activity className="h-4 w-4" /> },
+                        { to: "/mrp/orders", label: "Órdenes de fabricación", icon: <ClipboardList className="h-4 w-4" /> },
                     ]}
                 </SubMenu>
             )}
 
             <SubMenu label="Compras" icon={<ClipboardList className="h-5 w-5" />}>
                 {[
-                    { to: "/compras", label: "Flujo RFQ→OC→Recepción", icon: <ShoppingCart className="h-4 w-4" /> },
-                    { to: "/quotations", label: isSupplier ? "Mis cotizaciones" : "RFQ / Cotizaciones", icon: <FileText className="h-4 w-4" /> },
                     ...(!isSupplier ? [
-                        { to: "/purchases/quotation-compare", label: "Comparativo RFQ", icon: <GitCompareArrows className="h-4 w-4" /> },
+                        { to: "/compras", label: "Resumen", icon: <ShoppingCart className="h-4 w-4" /> },
+                        { to: "/compras/requerimientos", label: "Requerimientos", icon: <ClipboardList className="h-4 w-4" /> },
+                    ] : []),
+                    { to: "/quotations", label: isSupplier ? "Mis cotizaciones" : "Cotizaciones", icon: <FileText className="h-4 w-4" /> },
+                    ...(!isSupplier ? [
+                        { to: "/purchases/quotation-compare", label: "Comparativo", icon: <GitCompareArrows className="h-4 w-4" /> },
                     ] : []),
                     { to: "/purchases/orders", label: isSupplier ? "Mis pedidos" : "Órdenes de compra", icon: <ClipboardList className="h-4 w-4" /> },
                     ...(!isSupplier ? [
                         { to: "/purchases/receipts", label: "Recepciones", icon: <PackageCheck className="h-4 w-4" /> },
-                        { to: "/compras/requerimientos", label: "Requerimientos", icon: <ClipboardList className="h-4 w-4" /> },
                         { to: "/suppliers", label: "Proveedores", icon: <Users className="h-4 w-4" /> },
                         { to: "/compras/configuracion", label: "Configuración", icon: <Settings className="h-4 w-4" /> },
                     ] : []),

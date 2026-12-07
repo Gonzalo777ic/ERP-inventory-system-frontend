@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Layers, Loader2, Search, X } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { Archive, Layers, Loader2, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { MrpService } from "@/api/services/mrpService";
 import { MrpSubNav } from "@/components/mrp/MrpSubNav";
+import { RecipeCreateDialog } from "@/components/mrp/RecipeCreateDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,10 +26,22 @@ import {
 
 export default function BomListPage() {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [includeRetired, setIncludeRetired] = useState(false);
   const [selected, setSelected] = useState<BomResponse | null>(null);
   const [pendingRetire, setPendingRetire] = useState<BomResponse | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const presetProductId = Number(searchParams.get("productId") || "") || null;
+
+  useEffect(() => {
+    if (searchParams.get("new") === "1") {
+      setCreateOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("new");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const listQuery = useQuery({
     queryKey: ["mrp-boms", search, includeRetired],
@@ -50,7 +64,9 @@ export default function BomListPage() {
     },
   });
 
-  const rows = listQuery.data ?? [];
+  const rows = (listQuery.data ?? []).filter((bom) =>
+    presetProductId == null ? true : bom.productId === presetProductId,
+  );
 
   return (
     <div className="space-y-6">
@@ -58,13 +74,17 @@ export default function BomListPage() {
         <div className="space-y-1">
           <div className="flex items-center gap-3">
             <Layers className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold">Listas de materiales</h1>
+            <h1 className="text-3xl font-bold">Recetas</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            BOM vigentes y componentes teóricos por unidad terminada.
+            Recetas (BOM) de productos terminados: componentes y cantidad por ciclo.
             {MrpService.isMockMode() ? " (demo local)" : null}
           </p>
         </div>
+        <Button className="gap-2 shadow-md" onClick={() => setCreateOpen(true)}>
+          <Plus className="h-4 w-4" />
+          Nueva receta
+        </Button>
       </div>
 
       <MrpSubNav />
@@ -77,7 +97,7 @@ export default function BomListPage() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar código, producto…"
             className="pl-9"
-            aria-label="Buscar BOM"
+            aria-label="Buscar receta"
           />
         </div>
         <Button
@@ -104,7 +124,7 @@ export default function BomListPage() {
           </p>
         ) : rows.length === 0 ? (
           <p className="text-center py-10 text-muted-foreground">
-            No hay listas de materiales para mostrar.
+            No hay recetas para mostrar.
           </p>
         ) : (
           <Table>
@@ -171,11 +191,17 @@ export default function BomListPage() {
         />
       ) : null}
 
+      <RecipeCreateDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        presetProductId={presetProductId}
+      />
+
       {pendingRetire ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
           <div className="max-w-sm w-full rounded-xl border border-border bg-card p-6 shadow-2xl space-y-4">
             <div className="border-b border-border pb-3 space-y-1">
-              <h3 className="text-lg font-bold">Dar de baja BOM</h3>
+              <h3 className="text-lg font-bold">Dar de baja receta</h3>
               <p className="text-sm text-muted-foreground">
                 ¿Dar de baja {pendingRetire.code}? El histórico se conserva; no se
                 elimina físicamente.

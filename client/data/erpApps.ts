@@ -87,7 +87,7 @@ export const ERP_APPS: readonly ErpAppDefinition[] = [
   {
     id: "compras",
     name: "Compras",
-    description: "RFQ → OC → recepción",
+    description: "Requerimientos, cotizaciones, comparativo y OC",
     path: "/compras",
     icon: ClipboardList,
     stub: false,
@@ -127,7 +127,7 @@ export const ERP_APPS: readonly ErpAppDefinition[] = [
   {
     id: "mrp",
     name: "MRP",
-    description: "Manufactura y listas de materiales",
+    description: "Productos terminados, recetas y proyección de reposición",
     path: "/mrp",
     icon: Factory,
     stub: false,

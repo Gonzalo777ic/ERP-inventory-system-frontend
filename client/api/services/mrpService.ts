@@ -3,9 +3,13 @@ import { cloneBoms, cloneManufacturingOrders } from "../../data/mrpFixtures";
 import type {
   BomListQuery,
   BomResponse,
+  CreateBomRequest,
   ManufacturingOrderResponse,
   MoListQuery,
+  MrpFinishedProductList,
   MrpHubSummary,
+  MrpReplenishmentPlan,
+  MrpReplenishmentPlanRequest,
   RecordComponentScrapRequest,
 } from "../../types/inventory/mrp";
 
@@ -361,5 +365,118 @@ export const MrpService = {
     };
     mockOrders = mockOrders.map((o, i) => (i === idx ? updated : o));
     return cloneMo(updated);
+  },
+
+  async listFinishedProducts(): Promise<MrpFinishedProductList> {
+    if (!useMrpMock()) {
+      const { data } = await http.get<MrpFinishedProductList>("/mrp/finished-products");
+      return data;
+    }
+    await delay(MOCK_LATENCY_MS);
+    const products = mockBoms.map((bom) => ({
+      productId: bom.productId,
+      sku: bom.productSku || bom.code,
+      name: bom.productName || bom.name,
+      productType: "STORABLE",
+      hasActiveRecipe: bom.status === "ACTIVE",
+      activeBomId: bom.status === "ACTIVE" ? bom.id : null,
+      activeBomCode: bom.status === "ACTIVE" ? bom.code : null,
+      recipeComponentCount: bom.components.length,
+      onHandQuantity: 0,
+    }));
+    return { lookbackMonthsHint: 3, products };
+  },
+
+  async createBom(request: CreateBomRequest): Promise<BomResponse> {
+    if (!useMrpMock()) {
+      const { data } = await http.post<BomWire>("/mrp/boms", request);
+      const created = toBom(data);
+      await http.post(`/mrp/boms/${created.id}/activate`).catch(() => undefined);
+      return created;
+    }
+    await delay(MOCK_LATENCY_MS);
+    const id = Math.max(0, ...mockBoms.map((b) => b.id)) + 1;
+    const bom: BomResponse = {
+      id,
+      code: request.code.trim().toUpperCase(),
+      name: request.notes?.trim() || request.code,
+      productId: request.productId,
+      productSku: "",
+      productName: "",
+      productQty: request.outputQuantity,
+      uom: "UND",
+      status: "ACTIVE",
+      components: request.lines.map((line, index) => ({
+        id: index + 1,
+        productId: line.componentProductId,
+        productSku: "",
+        productName: "",
+        qtyPerUnit: line.quantityPer,
+        uom: "UND",
+      })),
+      deletedAt: null,
+      deletedBy: null,
+      updatedAt: new Date().toISOString(),
+    };
+    mockBoms = [...mockBoms, bom];
+    return cloneBom(bom);
+  },
+
+  async planReplenishment(
+    request: MrpReplenishmentPlanRequest,
+  ): Promise<MrpReplenishmentPlan> {
+    if (!useMrpMock()) {
+      const { data } = await http.post<MrpReplenishmentPlan>(
+        "/mrp/replenishment/plan",
+        request,
+      );
+      return data;
+    }
+    await delay(MOCK_LATENCY_MS);
+    const finished = request.finishedDemands.map((d) => {
+      const bom = mockBoms.find(
+        (b) => b.productId === d.productId && b.status === "ACTIVE",
+      );
+      return {
+        productId: d.productId,
+        sku: bom?.productSku ?? String(d.productId),
+        name: bom?.productName ?? `Producto ${d.productId}`,
+        bomId: bom?.id ?? null,
+        bomCode: bom?.code ?? null,
+        projectedQuantity: d.projectedQuantity,
+        hasRecipe: Boolean(bom),
+      };
+    });
+    const wear = new Map<
+      number,
+      { sku: string; name: string; required: number }
+    >();
+    for (const demand of request.finishedDemands) {
+      const bom = mockBoms.find(
+        (b) => b.productId === demand.productId && b.status === "ACTIVE",
+      );
+      if (!bom || demand.projectedQuantity <= 0) continue;
+      for (const c of bom.components) {
+        const need = c.qtyPerUnit * demand.projectedQuantity;
+        const prev = wear.get(c.productId);
+        wear.set(c.productId, {
+          sku: c.productSku,
+          name: c.productName,
+          required: (prev?.required ?? 0) + need,
+        });
+      }
+    }
+    return {
+      lookbackMonthsHint: 3,
+      finished,
+      components: [...wear.entries()].map(([productId, row]) => ({
+        productId,
+        sku: row.sku,
+        name: row.name,
+        requiredQuantity: row.required,
+        onHandQuantity: 0,
+        shortageQuantity: row.required,
+      })),
+    };
   },
 };

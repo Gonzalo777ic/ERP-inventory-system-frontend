@@ -21,6 +21,7 @@ export interface RequirementSummary {
   statusLabel: string;
   requestedAt: string;
   linkedOrders: number;
+  linkedQuotations: number;
 }
 
 export interface RequirementOrderLink {
@@ -31,12 +32,22 @@ export interface RequirementOrderLink {
   linkedBy: string;
 }
 
+export interface RequirementQuotationLink {
+  id: number;
+  supplierId: number;
+  supplierName: string;
+  status: string;
+  totalEstimated: string;
+  currency: string;
+}
+
 export interface RequirementDetail {
   summary: RequirementSummary;
   openedAt: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
   orders: RequirementOrderLink[];
+  quotations: RequirementQuotationLink[];
 }
 
 export function readRequirementError(error: unknown, fallback: string): string {

@@ -1,60 +1,44 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowRight,
-  ClipboardList,
-  Factory,
-  Layers,
-  Loader2,
-  Recycle,
-} from "lucide-react";
+import { Factory, Layers, Loader2, Package, Search } from "lucide-react";
+import { useMemo, useState } from "react";
 import { MrpService } from "@/api/services/mrpService";
 import { MrpSubNav } from "@/components/mrp/MrpSubNav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
-const CARDS = [
-  {
-    key: "bom",
-    title: "Listas de materiales",
-    description:
-      "BOM multi-nivel ligera. Dar de baja conserva histórico (soft-delete).",
-    to: "/mrp/boms",
-    icon: Layers,
-    countKey: "bomActive" as const,
-    hintKey: "bomRetired" as const,
-    hintLabel: "dadas de baja",
-  },
-  {
-    key: "mo",
-    title: "Órdenes de fabricación",
-    description:
-      "Borrador → confirmada → en progreso → hecha. Anulación deja el documento en el libro.",
-    to: "/mrp/orders",
-    icon: ClipboardList,
-    countKey: "moOpen" as const,
-    hintKey: "moDone" as const,
-    hintLabel: "hechas",
-  },
-  {
-    key: "scrap",
-    title: "Scrap documentado",
-    description:
-      "Merma de componentes con motivo; no borra filas de consumo.",
-    to: "/mrp/orders",
-    icon: Recycle,
-    countKey: "scrapEntries" as const,
-    hintKey: "moCancelled" as const,
-    hintLabel: "órdenes anuladas",
-  },
-] as const;
+const SEARCH_DEBOUNCE_MS = 200;
 
 export default function MrpHub() {
-  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
-    queryKey: ["mrp-hub-summary"],
-    queryFn: () => MrpService.getHubSummary(),
+  const [search, setSearch] = useState("");
+  const listQuery = useQuery({
+    queryKey: ["mrp-finished-products"],
+    queryFn: () => MrpService.listFinishedProducts(),
     staleTime: 30_000,
   });
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const rows = listQuery.data?.products ?? [];
+    if (!q) return rows;
+    return rows.filter(
+      (p) =>
+        p.sku.toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) ||
+        (p.activeBomCode ?? "").toLowerCase().includes(q),
+    );
+  }, [listQuery.data, search]);
+
+  const withRecipe = filtered.filter((p) => p.hasActiveRecipe).length;
 
   return (
     <div className="space-y-6">
@@ -62,83 +46,112 @@ export default function MrpHub() {
         <div className="space-y-1">
           <div className="flex items-center gap-3">
             <Factory className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold">MRP</h1>
+            <h1 className="text-3xl font-bold">MRP · Productos terminados</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Manufactura ligera: BOM, órdenes y scrap de componentes.
+            Observa productos terminados y define recetas para proyectar el
+            desgaste de componentes con las ventas de los últimos{" "}
+            {listQuery.data?.lookbackMonthsHint ?? 3} meses.
             {MrpService.isMockMode() ? " (demo local)" : null}
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => refetch()}
-          disabled={isFetching}
-          className="gap-2"
-        >
-          {isFetching ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Factory className="h-4 w-4" />
-          )}
-          Actualizar
+        <Button asChild className="gap-2 shadow-md">
+          <Link to="/mrp/recipes">
+            <Layers className="h-4 w-4" />
+            Gestionar recetas
+          </Link>
         </Button>
       </div>
 
       <MrpSubNav />
 
-      {isLoading ? (
-        <div className="flex justify-center items-center py-16">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <span className="ml-3 text-muted-foreground">Cargando MRP…</span>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full max-w-xs">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar SKU o nombre…"
+            className="pl-9"
+            aria-label="Buscar producto terminado"
+            style={{ transitionDuration: `${SEARCH_DEBOUNCE_MS}ms` }}
+          />
         </div>
-      ) : null}
-
-      {isError ? (
-        <p className="text-center py-10 text-destructive">
-          No se pudo cargar el resumen:{" "}
-          {error instanceof Error ? error.message : "error desconocido"}
+        <p className="text-sm text-muted-foreground">
+          {filtered.length} productos · {withRecipe} con receta activa
         </p>
-      ) : null}
+      </div>
 
-      {data ? (
-        <div className="grid gap-4 md:grid-cols-3">
-          {CARDS.map((card) => {
-            const Icon = card.icon;
-            return (
-              <section
-                key={card.key}
-                className="rounded-lg border border-border bg-card p-5 shadow-xl space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <Icon className="h-6 w-6 text-primary" aria-hidden />
-                    <h2 className="text-xl font-bold">{card.title}</h2>
-                  </div>
-                  <Badge variant="info" className="border-0">
-                    {data[card.countKey]}
-                  </Badge>
-                </div>
-                <p className="text-sm text-muted-foreground">{card.description}</p>
-                <p className="text-xs text-muted-foreground">
-                  {data[card.hintKey]} {card.hintLabel}
-                </p>
-                <Button asChild className="gap-2 shadow-md w-full sm:w-auto">
-                  <Link to={card.to}>
-                    Abrir
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </Button>
-              </section>
-            );
-          })}
-        </div>
-      ) : null}
-
-      <p className="text-xs text-muted-foreground">
-        Las BOM usan «Dar de baja». Las órdenes y el scrap se anulan o documentan;
-        no se eliminan del libro.
-      </p>
+      <section className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
+        {listQuery.isLoading ? (
+          <div className="flex items-center justify-center py-16 text-muted-foreground">
+            <Loader2 className="h-8 w-8 animate-spin" />
+            <span className="ml-3">Cargando productos terminados…</span>
+          </div>
+        ) : listQuery.isError ? (
+          <p className="p-6 font-semibold text-destructive">
+            No se pudo cargar:{" "}
+            {listQuery.error instanceof Error
+              ? listQuery.error.message
+              : "error desconocido"}
+          </p>
+        ) : filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-16 text-muted-foreground">
+            <Package className="h-8 w-8" />
+            <p>No hay productos terminados para mostrar.</p>
+          </div>
+        ) : (
+          <Table>
+            <TableHeader className="bg-muted">
+              <TableRow>
+                <TableHead>SKU</TableHead>
+                <TableHead>Producto</TableHead>
+                <TableHead>Tipo</TableHead>
+                <TableHead className="text-right">Stock</TableHead>
+                <TableHead>Receta</TableHead>
+                <TableHead className="text-center">Acción</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filtered.map((product) => (
+                <TableRow key={product.productId} className="transition-colors duration-150">
+                  <TableCell className="font-medium">{product.sku}</TableCell>
+                  <TableCell>{product.name}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {product.productType}
+                  </TableCell>
+                  <TableCell className="text-right font-bold">
+                    {product.onHandQuantity}
+                  </TableCell>
+                  <TableCell>
+                    {product.hasActiveRecipe ? (
+                      <Badge variant="info" className="border-0">
+                        {product.activeBomCode} · {product.recipeComponentCount}{" "}
+                        componentes
+                      </Badge>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">Sin receta</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Button asChild variant="outline" size="sm">
+                      <Link
+                        to={
+                          product.hasActiveRecipe
+                            ? `/mrp/recipes?productId=${product.productId}`
+                            : `/mrp/recipes?productId=${product.productId}&new=1`
+                        }
+                      >
+                        {product.hasActiveRecipe ? "Ver receta" : "Definir receta"}
+                      </Link>
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
     </div>
   );
 }

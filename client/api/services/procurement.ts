@@ -219,16 +219,24 @@ export const ProcurementService = {
     return all.find((r) => r.purchaseOrderId === orderId);
   },
 
-  async listQuotations(supplierId?: number): Promise<Quotation[]> {
+  async listQuotations(
+    supplierId?: number,
+    requirementId?: number,
+  ): Promise<Quotation[]> {
     if (forceMock()) {
       await purchaseMockDelay();
       return listMockQuotations(supplierId);
     }
     return tryRequest(
-      async () =>
-        http.get<Quotation[]>(QUOTATIONS_URL, {
-          params: supplierId != null ? { supplierId } : undefined,
-        }),
+      async () => {
+        const { data } = await http.get<unknown[]>(QUOTATIONS_URL, {
+          params: {
+            ...(supplierId != null ? { supplierId } : {}),
+            ...(requirementId != null ? { requirementId } : {}),
+          },
+        });
+        return { data: data.map(normalizeQuotationWire) };
+      },
       async () => listMockQuotations(supplierId),
     );
   },
@@ -323,16 +331,74 @@ export const ProcurementService = {
 
 function mapQuotationBody(payload: QuotationPayload) {
   return {
+    supplierId: payload.supplierId,
+    requirementId: payload.requirementId ?? null,
     requestDate: payload.requestDate,
-    status: payload.status,
+    expirationDate: payload.expirationDate ?? null,
     notes: payload.notes,
-    supplier: { id: payload.supplierId },
-    details: payload.details.map((d) => ({
+    lines: payload.details.map((d) => ({
+      productId: d.productId ?? null,
       productName: d.productName,
-      quantity: d.quantity,
-      quotedPrice: d.quotedPrice,
       skuSuggestion: d.skuSuggestion,
-      product: d.productId ? { id: d.productId } : null,
+      quantity: d.quantity,
+      quotedPrice: { amount: d.quotedPrice, currencyCode: "PEN" },
     })),
+  };
+}
+
+function normalizeQuotationWire(raw: unknown): Quotation {
+  const row = raw as Record<string, unknown>;
+  if (row.supplier && typeof row.supplier === "object") {
+    return row as unknown as Quotation;
+  }
+  const total = row.totalEstimated;
+  let totalEstimated = 0;
+  if (typeof total === "number") totalEstimated = total;
+  else if (total && typeof total === "object" && "amount" in total) {
+    const amount = (total as { amount: number | string }).amount;
+    totalEstimated = typeof amount === "string" ? Number(amount) : amount;
+  }
+  return {
+    id: Number(row.id),
+    supplier: {
+      id: Number(row.supplierId),
+      name: String(row.supplierName ?? ""),
+      taxId: "",
+      email: null,
+      phone: null,
+      address: null,
+      contactName: null,
+    } as Quotation["supplier"],
+    requirementId: row.requirementId == null ? null : Number(row.requirementId),
+    requestDate: String(row.requestDate ?? ""),
+    expirationDate: row.expirationDate ? String(row.expirationDate) : undefined,
+    status: row.status as Quotation["status"],
+    totalEstimated: Number.isFinite(totalEstimated) ? totalEstimated : 0,
+    notes: row.notes ? String(row.notes) : undefined,
+    details: Array.isArray(row.lines)
+      ? (row.lines as Array<Record<string, unknown>>).map((line) => {
+          const price = line.quotedPrice;
+          let quotedPrice = 0;
+          if (typeof price === "number") quotedPrice = price;
+          else if (price && typeof price === "object" && "amount" in price) {
+            const amount = (price as { amount: number | string }).amount;
+            quotedPrice = typeof amount === "string" ? Number(amount) : amount;
+          }
+          return {
+            id: Number(line.id),
+            productName: String(line.productName ?? ""),
+            quantity: Number(line.quantity ?? 0),
+            quotedPrice: Number.isFinite(quotedPrice) ? quotedPrice : 0,
+            skuSuggestion: line.skuSuggestion
+              ? String(line.skuSuggestion)
+              : undefined,
+            product: line.productId
+              ? ({ id: Number(line.productId) } as Quotation["details"][number]["product"])
+              : null,
+          };
+        })
+      : Array.isArray(row.details)
+        ? (row.details as Quotation["details"])
+        : [],
   };
 }

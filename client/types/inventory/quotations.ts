@@ -24,6 +24,7 @@ export type QuotationDetail = {
 export type Quotation = {
     id: number;
     supplier: Supplier;
+    requirementId?: number | null;
     requestDate: string;
     expirationDate?: string;
     status: QuotationStatus;
@@ -43,6 +44,7 @@ export type QuotationDetailPayload = {
 
 export type QuotationPayload = {
     supplierId: number;
+    requirementId?: number | null;
     requestDate: string;
     expirationDate?: string;
     status: QuotationStatus;

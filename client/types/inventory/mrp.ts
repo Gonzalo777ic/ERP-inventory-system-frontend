@@ -96,6 +96,80 @@ export type MrpHubSummary = {
   scrapEntries: number;
 };
 
+/** Producto terminado observable en MRP (con o sin receta). */
+export type MrpFinishedProduct = {
+  productId: number;
+  sku: string;
+  name: string;
+  productType: string;
+  hasActiveRecipe: boolean;
+  activeBomId: number | null;
+  activeBomCode: string | null;
+  recipeComponentCount: number;
+  onHandQuantity: number;
+};
+
+export type MrpFinishedProductList = {
+  lookbackMonthsHint: number;
+  products: MrpFinishedProduct[];
+};
+
+export type SalesProductProjection = {
+  productId: number;
+  quantitySold: number;
+  averageMonthly: number;
+  projectedNextMonth: number;
+};
+
+export type SalesProjectionResponse = {
+  lookbackMonths: number;
+  fromInclusive: string;
+  toExclusive: string;
+  products: SalesProductProjection[];
+};
+
+export type MrpReplenishmentPlanRequest = {
+  finishedDemands: Array<{ productId: number; projectedQuantity: number }>;
+};
+
+export type MrpFinishedPlanLine = {
+  productId: number;
+  sku: string;
+  name: string;
+  bomId: number | null;
+  bomCode: string | null;
+  projectedQuantity: number;
+  hasRecipe: boolean;
+};
+
+export type MrpComponentWearLine = {
+  productId: number;
+  sku: string;
+  name: string;
+  requiredQuantity: number;
+  onHandQuantity: number;
+  shortageQuantity: number;
+};
+
+export type MrpReplenishmentPlan = {
+  lookbackMonthsHint: number;
+  finished: MrpFinishedPlanLine[];
+  components: MrpComponentWearLine[];
+};
+
+export type CreateBomRequest = {
+  code: string;
+  productId: number;
+  outputQuantity: number;
+  notes?: string;
+  lines: Array<{
+    componentProductId: number;
+    quantityPer: number;
+    childBomId?: number | null;
+    notes?: string | null;
+  }>;
+};
+
 export type BomListQuery = {
   search?: string;
   includeRetired?: boolean;

@@ -160,7 +160,7 @@ const Quotations: React.FC = () => {
             <Button variant="outline" asChild>
               <Link to="/purchases/quotation-compare">
                 <GitCompareArrows className="mr-2 h-4 w-4" />
-                Comparativo RFQ
+                Comparativo
               </Link>
             </Button>
           )}

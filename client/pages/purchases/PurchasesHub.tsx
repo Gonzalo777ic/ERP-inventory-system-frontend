@@ -1,49 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
-  ArrowRight,
   ClipboardList,
   FileText,
+  GitCompareArrows,
   Loader2,
   PackageCheck,
-  Tag,
 } from "lucide-react";
 import { ProcurementService } from "@/api/services/procurement";
 import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 const PIPELINE_STALE_MS = 30_000;
-
-const STEPS = [
-  {
-    key: "rfq",
-    title: "RFQ / Cotizaciones",
-    description:
-      "Solicita y responde cotizaciones. Compara ofertas y convierte a OC.",
-    to: "/quotations",
-    countKey: "rfqOpen" as const,
-    icon: Tag,
-  },
-  {
-    key: "orders",
-    title: "Órdenes de compra",
-    description:
-      "Borrador → enviado → confirmado. Cancela el documento; no se borra.",
-    to: "/purchases/orders",
-    countKey: "ordersOpen" as const,
-    icon: ClipboardList,
-  },
-  {
-    key: "receipt",
-    title: "Recepción",
-    description:
-      "Recibe mercadería de OC confirmadas. Genera el hecho de entrada.",
-    to: "/purchases/receipts",
-    countKey: "toReceive" as const,
-    icon: PackageCheck,
-  },
-] as const;
 
 export default function PurchasesHub() {
   const { data: counts, isLoading } = useQuery({
@@ -70,21 +38,21 @@ export default function PurchasesHub() {
             <h1 className="text-3xl font-bold">Compras</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Flujo RFQ → orden de compra → recepción. Soft-delete solo en
-            maestros (proveedores); los documentos se cancelan o reciben.
+            Requerimientos → cotizaciones por proveedor → comparativo → orden de
+            compra → recepción / facturación.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
           <Button variant="outline" asChild>
-            <Link to="/suppliers">
-              <FileText className="mr-2 h-4 w-4" />
-              Proveedores
+            <Link to="/compras/requerimientos">
+              <ClipboardList className="mr-2 h-4 w-4" />
+              Requerimientos
             </Link>
           </Button>
           <Button asChild className="shadow-md">
-            <Link to="/purchases/orders">
-              Ver órdenes
-              <ArrowRight className="ml-2 h-4 w-4" />
+            <Link to="/purchases/quotation-compare">
+              <GitCompareArrows className="mr-2 h-4 w-4" />
+              Comparativo
             </Link>
           </Button>
         </div>
@@ -92,47 +60,15 @@ export default function PurchasesHub() {
 
       <ComprasSubNav />
 
-      <div className="grid gap-4 md:grid-cols-3">
-        {STEPS.map((step, index) => {
-          const Icon = step.icon;
-          const count = counts?.[step.countKey] ?? 0;
-          return (
-            <Link
-              key={step.key}
-              to={step.to}
-              className="rounded-lg border border-border bg-card p-5 shadow-xl transition-colors duration-150 hover:bg-muted/60 hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                    <Icon className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <p className="text-xs text-muted-foreground">
-                      Paso {index + 1}
-                    </p>
-                    <h2 className="text-lg font-bold">{step.title}</h2>
-                  </div>
-                </div>
-                <Badge variant={count > 0 ? "info" : "neutral"}>{count}</Badge>
-              </div>
-              <p className="mt-3 text-sm text-muted-foreground">
-                {step.description}
-              </p>
-            </Link>
-          );
-        })}
-      </div>
-
       <div className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
         <div className="border-b border-border bg-muted/50 px-4 py-3">
           <h2 className="text-2xl font-bold flex items-center gap-3">
             <PackageCheck className="h-6 w-6 text-primary" />
-            Resumen del pipeline
+            Resumen
           </h2>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 divide-x divide-border">
-          <SummaryCell label="RFQ abiertas" value={counts?.rfqOpen ?? 0} />
+          <SummaryCell label="Cotizaciones abiertas" value={counts?.rfqOpen ?? 0} />
           <SummaryCell label="OC activas" value={counts?.ordersOpen ?? 0} />
           <SummaryCell
             label="Por recibir"
@@ -142,7 +78,55 @@ export default function PurchasesHub() {
           <SummaryCell label="OC cerradas" value={counts?.closed ?? 0} />
         </div>
       </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <QuickLink
+          to="/compras/requerimientos"
+          title="Requerimientos"
+          description="Solicitudes internas que se traducen en cotizaciones."
+          icon={ClipboardList}
+        />
+        <QuickLink
+          to="/quotations"
+          title="Cotizaciones"
+          description="Ofertas de proveedores vinculadas a un requerimiento."
+          icon={FileText}
+        />
+        <QuickLink
+          to="/purchases/orders"
+          title="Órdenes de compra"
+          description="Documento formal para recepción e ingreso de productos."
+          icon={PackageCheck}
+        />
+      </div>
     </div>
+  );
+}
+
+function QuickLink({
+  to,
+  title,
+  description,
+  icon: Icon,
+}: {
+  to: string;
+  title: string;
+  description: string;
+  icon: typeof ClipboardList;
+}) {
+  return (
+    <Link
+      to={to}
+      className="rounded-lg border border-border bg-card p-5 shadow-xl transition-colors duration-150 hover:bg-muted/60 hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <div className="flex items-center gap-3">
+        <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <Icon className="h-5 w-5" />
+        </span>
+        <h2 className="text-lg font-bold">{title}</h2>
+      </div>
+      <p className="mt-3 text-sm text-muted-foreground">{description}</p>
+    </Link>
   );
 }
 

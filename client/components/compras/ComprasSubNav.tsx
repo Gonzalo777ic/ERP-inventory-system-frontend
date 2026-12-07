@@ -11,8 +11,14 @@ import {
 import { cn } from "@/lib/utils";
 
 const LINKS = [
-  { to: "/compras", label: "Flujo", icon: ShoppingCart, end: true },
-  { to: "/quotations", label: "RFQ / Cotizaciones", icon: FileText, end: false },
+  { to: "/compras", label: "Resumen", icon: ShoppingCart, end: true },
+  {
+    to: "/compras/requerimientos",
+    label: "Requerimientos",
+    icon: ClipboardList,
+    end: false,
+  },
+  { to: "/quotations", label: "Cotizaciones", icon: FileText, end: false },
   {
     to: "/purchases/quotation-compare",
     label: "Comparativo",
@@ -31,7 +37,6 @@ const LINKS = [
     icon: PackageCheck,
     end: false,
   },
-  { to: "/compras/requerimientos", label: "Requerimientos", icon: ClipboardList, end: false },
   { to: "/suppliers", label: "Proveedores", icon: Users, end: false },
   { to: "/compras/configuracion", label: "Configuración", icon: Settings, end: false },
 ] as const;
