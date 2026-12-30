@@ -15,6 +15,7 @@ import { SaleTypeRef } from '../types/store';
 export interface ReferenceOption {
     id: number | string;
     name: string;
+    documentNumber?: string | null;
 }
 
 /**
@@ -47,7 +48,8 @@ export const useReferenceData = (): ReferenceData => {
 
         select: (clients) => clients.map(c => ({ 
             id: c.id, 
-            name: c.fullName
+            name: c.fullName,
+            documentNumber: c.documentNumber,
         })),
     });
 

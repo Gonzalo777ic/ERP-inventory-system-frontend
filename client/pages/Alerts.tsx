@@ -1,3 +1,4 @@
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useEffect, useState } from 'react';
 import { 
     getCalculatedStockAlerts, 
@@ -20,7 +21,7 @@ import {
     Clock, 
     AlertOctagon 
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from "@/hooks/use-toast";
 
 export default function AlertsPage() {
     const [activeTab, setActiveTab] = useState("realtime");
@@ -61,13 +62,13 @@ export default function AlertsPage() {
     };
 
     const handleDelete = async (id: number) => {
-        if(!confirm("¿Estás seguro de eliminar esta alerta del historial?")) return;
+        if(!(await confirmAction({ subject: "Alerta" }))) return;
         try {
             await deleteAlert(id);
-            toast.success("Alerta eliminada");
+            toast.success("Alerta dada de baja");
             loadData();
         } catch (error) {
-            toast.error("Error al eliminar");
+            toast.error("No se pudo dar de baja");
         }
     };
 
@@ -206,7 +207,7 @@ export default function AlertsPage() {
                                                         <CheckCircle2 className="w-4 h-4" />
                                                     </Button>
                                                 )}
-                                                <Button size="icon" variant="ghost" className="h-8 w-8 text-red-400 hover:text-red-600" onClick={() => handleDelete(alert.id)} title="Eliminar">
+                                                <Button size="icon" variant="ghost" className="h-8 w-8 text-red-400 hover:text-red-600" onClick={() => handleDelete(alert.id)} title="Dar de baja" aria-label="Dar de baja">
                                                     <XCircle className="w-4 h-4" />
                                                 </Button>
                                             </TableCell>

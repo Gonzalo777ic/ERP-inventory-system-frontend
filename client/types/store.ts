@@ -35,13 +35,10 @@ export type Alert = {
     createdAt: string;
 };
 
-export interface PaymentMethodConfig {
-  id: number;
-  name: string;
-  type: string;
-}
+/** Alias de compatibilidad del método de pago de tesorería. */
+export type PaymentMethodConfig = import("./cash/session").TreasuryPaymentMethod;
 
-export type PaymentMethodPayload = Omit<PaymentMethodConfig, 'id'>;
+export type PaymentMethodPayload = import("./cash/session").PaymentMethodRequest;
 
 
 
@@ -59,6 +56,7 @@ export interface Installment {
     capitalAmount?: number;
     interestAmount?: number;
     penaltyAmount?: number;
+    paidPenalty?: number;
 }
 
 export type LegalEntityType = 'NATURAL_PERSON' | 'LEGAL_ENTITY';

@@ -18,6 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDate } from "@/utils/format";
+import { DeliveryOutcomeBadge, DeliveryProofHistory } from "./DeliveryProofHistory";
 import {
   ASSIGNMENT_BADGE,
   GUIDE_STATUS_BADGE,
@@ -69,6 +70,7 @@ export function ShippingGuideDetailDialog({ guideId, onClose }: ShippingGuideDet
               <Badge variant={badgeVariant(ASSIGNMENT_BADGE, guide.assignmentStatus)} className="border-0">
                 {guide.assignmentStatusLabel}
               </Badge>
+              <DeliveryOutcomeBadge guide={guide} />
             </div>
             <dl className="grid gap-3 text-sm md:grid-cols-2">
               <DetailItem label="Motivo" value={guide.transferReasonLabel} />
@@ -115,6 +117,7 @@ export function ShippingGuideDetailDialog({ guideId, onClose }: ShippingGuideDet
                 </TableBody>
               </Table>
             </div>
+            <DeliveryProofHistory guide={guide} />
           </div>
         )}
       </DialogContent>

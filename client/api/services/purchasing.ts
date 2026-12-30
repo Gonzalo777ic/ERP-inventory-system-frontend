@@ -13,6 +13,22 @@ export interface PurchasingReference {
   orderTypes: CatalogOption[];
   orderSubtypes: CatalogOption[];
   receptionMethods: CatalogOption[];
+  supplierOnboarding?: SupplierOnboarding;
+}
+
+export interface SupplierOnboarding {
+  rucLength: number;
+  dniLength: number;
+  rucModulus: number;
+  rucWeights: number[];
+  rucPrefixes: Record<string, string>;
+  dniKind: string;
+  countryCode: string;
+  standing: string;
+  currencyCode: string;
+  voucherTypeId: number | null;
+  paymentTermId: number | null;
+  taxKind: string;
 }
 
 export const PurchasingService = {

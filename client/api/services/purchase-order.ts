@@ -1,4 +1,4 @@
-import axios from "axios";
+import { idempotentConfig } from "@/lib/idempotency";
 import { http } from "../http";
 import type { PurchaseOrder, PurchaseOrderPayload, OrderStatus } from "../../types";
 import type { Supplier } from "../../types";
@@ -107,14 +107,7 @@ function body(payload: PurchaseOrderPayload) {
   };
 }
 
-export function readPurchaseOrderError(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const data = error.response?.data;
-    if (typeof data === "string" && data.trim()) return data;
-  }
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
-}
+export { readApiError as readPurchaseOrderError } from "@/lib/apiError";
 
 export const getPurchaseOrders = async (): Promise<PurchaseOrder[]> => (await http.get<OrderWire[]>(base)).data.map(mapOrder);
 export const getPurchaseOrderById = async (id: number): Promise<PurchaseOrder> => mapOrder((await http.get<OrderWire>(`${base}/${id}`)).data);
@@ -132,9 +125,17 @@ export const updateOrderStatus = async (id: number, currentStatus: OrderStatus, 
   return getPurchaseOrderById(id);
 };
 export const cancelPurchaseOrder = async (id: number): Promise<PurchaseOrder> => mapOrder((await http.post<OrderWire>(`${base}/${id}/cancel`)).data);
+export type ReceiptLinePayload = {
+  detailId: number;
+  quantity: number;
+  lotNumber?: string | null;
+  expirationDate?: string | null;
+  serialNumbers?: string[];
+};
+
 export type ReceivePurchaseOrderPayload = {
   warehouseId: number;
-  lines?: Array<{ detailId: number; quantity: number }>;
+  lines?: ReceiptLinePayload[];
   operationDate?: string;
   accountingPeriod?: string;
   localName?: string;
@@ -142,10 +143,11 @@ export type ReceivePurchaseOrderPayload = {
   documentSeries?: string;
   documentNumber?: string;
   observations?: string;
+  internalLocationId?: number | null;
 };
 
-export const receivePurchaseOrder = async (id: number, payload: ReceivePurchaseOrderPayload): Promise<PurchaseOrder> =>
-  mapOrder((await http.post<OrderWire>(`${base}/${id}/receive`, payload)).data);
+export const receivePurchaseOrder = async (id: number, payload: ReceivePurchaseOrderPayload, idempotencyKey?: string): Promise<PurchaseOrder> =>
+  mapOrder((await http.post<OrderWire>(`${base}/${id}/receive`, payload, idempotentConfig(idempotencyKey))).data);
 
 export const reopenPurchaseOrderToDraft = async (id: number): Promise<PurchaseOrder> =>
   mapOrder((await http.post<OrderWire>(`${base}/${id}/reopen-draft`)).data);

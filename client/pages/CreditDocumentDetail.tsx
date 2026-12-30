@@ -65,13 +65,13 @@ const CreditDocumentDetail: React.FC = () => {
 
 
     const deleteMutation = useMutation({
-        mutationFn: (docId: number) => CreditDocumentService.delete(docId),
+        mutationFn: (docId: number) => CreditDocumentService.cancel(docId),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["credit-documents", id] });
-            toast({ title: "Eliminado", description: "El borrador ha sido eliminado." });
+            toast({ title: "Anulado", description: "El borrador quedó anulado y se conserva en el historial." });
             setDocToDelete(null);
         },
-        onError: () => toast({ title: "Error", description: "No se puede eliminar (quizás ya está firmado).", variant: "destructive" })
+        onError: () => toast({ title: "Error", description: "No se pudo anular el documento.", variant: "destructive" })
     });
 
     if (arLoading || docLoading) return <div className="p-10 text-center">Cargando expediente legal...</div>;
@@ -226,7 +226,7 @@ const CreditDocumentDetail: React.FC = () => {
                                                                                 <Trash2 className="w-4 h-4 text-slate-400"/>
                                                                             </Button>
                                                                         </TooltipTrigger>
-                                                                        <TooltipContent>Eliminar Borrador</TooltipContent>
+                                                                        <TooltipContent>Anular borrador</TooltipContent>
                                                                     </Tooltip>
                                                                 </TooltipProvider>
 
@@ -301,10 +301,10 @@ const CreditDocumentDetail: React.FC = () => {
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle className="text-red-600 flex items-center gap-2">
-                            <Trash2 className="w-5 h-5"/> Eliminar Borrador
+                            <Trash2 className="w-5 h-5"/> Anular borrador
                         </DialogTitle>
                         <DialogDescription>
-                            ¿Está seguro que desea eliminar el documento <strong>{docToDelete?.documentNumber}</strong>? Esta acción no se puede deshacer.
+                            ¿Desea anular el documento <strong>{docToDelete?.documentNumber}</strong>? Se conservará en el historial como anulado.
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
@@ -314,7 +314,7 @@ const CreditDocumentDetail: React.FC = () => {
                             onClick={() => docToDelete && deleteMutation.mutate(docToDelete.id)}
                             disabled={deleteMutation.isPending}
                         >
-                            {deleteMutation.isPending ? "Eliminando..." : "Eliminar"}
+                            {deleteMutation.isPending ? "Anulando..." : "Anular"}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

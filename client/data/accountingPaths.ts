@@ -1,0 +1,16 @@
+export const ACCOUNTING_PATHS = {
+  hub: "/contabilidad",
+  entries: "/contabilidad/asientos",
+  periods: "/contabilidad/periodos",
+  accounts: "/contabilidad/plan-cuentas",
+  trialBalance: "/contabilidad/balance-comprobacion",
+  generalLedger: "/contabilidad/libro-mayor",
+  balanceSheet: "/contabilidad/balance-general",
+  incomeStatement: "/contabilidad/estado-resultados",
+  costCenters: "/contabilidad/centros-costo",
+  budgets: "/contabilidad/presupuestos",
+  fixedAssets: "/contabilidad/activos-fijos",
+  recurring: "/contabilidad/asientos-recurrentes",
+  posting: "/contabilidad/asientos-automaticos",
+  outbox: "/contabilidad/eventos",
+} as const;

@@ -1,3 +1,5 @@
+import { FormGuard } from "@/components/FormErrorSummary";
+import { readApiError } from "@/lib/apiError";
 import React, { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod"; 
@@ -6,7 +8,7 @@ import { Category } from "../../types";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { Loader2, Zap } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import {
   createCategory,
@@ -106,10 +108,9 @@ const CategoryForm: React.FC<CategoryFormProps> = ({
       onSuccess();
       onClose();
     },
-    onError: (error: any) => {
+    onError: (error) => {
       const errorMessage =
-        error.response?.data?.message ||
-        `Error al ${isEditMode ? "actualizar" : "crear"} la categoría.`;
+        readApiError(error, `Error al ${isEditMode ? "actualizar" : "crear"} la categoría.`);
       toast.error(errorMessage);
     },
   });
@@ -124,6 +125,7 @@ const CategoryForm: React.FC<CategoryFormProps> = ({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <FormGuard form={form} submitError={mutation.error} />
         <FormField
           control={form.control}
           name="name"

@@ -39,7 +39,7 @@ export const LegalEntityService = {
   },
 
   /**
-   * Eliminar una entidad (solo si no tiene documentos asociados).
+   * Dar de baja una entidad (solo si no tiene documentos asociados).
    */
   delete: async (id: number): Promise<void> => {
     await httpStore.delete(`${legalEntitiesUrl()}/${id}`);

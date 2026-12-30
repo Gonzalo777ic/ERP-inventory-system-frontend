@@ -1,3 +1,7 @@
+import { confirmAction } from "@/components/ConfirmDialog";
+import { readApiError } from "@/lib/apiError";
+import { PermissionGuard } from "@/components/PermissionGuard";
+import { PERMISSIONS } from "@/hooks/useAccess";
 import React, { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Map, PlusCircle, Pencil, Trash2, Loader2, CheckCircle, XCircle } from 'lucide-react';
@@ -32,15 +36,15 @@ const WarehousesPage: React.FC = () => {
     const deleteMutation = useMutation({
         mutationFn: (id: number) => deleteWarehouse(id),
         onSuccess: () => {
-            toast({ title: "Almacén Eliminado", description: "El almacén ha sido removido del sistema." });
+            toast({ title: "Almacén dado de baja", description: "El histórico del almacén se conserva." });
             queryClient.invalidateQueries({ queryKey: ['warehouses'] });
         },
-        onError: (error: any) => {
-            console.error("Error al eliminar almacén:", error);
+        onError: (error) => {
+            console.error("Error al dar de baja el almacén:", error);
 
             toast({
                 title: "Error",
-                description: "No se pudo eliminar el almacén. Puede que contenga inventario asociado.",
+                description: readApiError(error, "No se pudo dar de baja el almacén. Puede que contenga inventario asociado."),
                 variant: "destructive",
             });
         },
@@ -63,8 +67,8 @@ const WarehousesPage: React.FC = () => {
         setEditingWarehouse(undefined);
     };
 
-    const handleDelete = (id: number, name: string) => {
-        if (window.confirm(`¿Estás seguro de eliminar el almacén "${name}"? Esta acción es irreversible y fallará si tiene inventario asociado.`)) {
+    const handleDelete = async (id: number, name: string) => {
+        if (await confirmAction({ subject: name })) {
             deleteMutation.mutate(id);
         }
     };
@@ -72,7 +76,7 @@ const WarehousesPage: React.FC = () => {
 
 
     if (error) {
-        const message = error instanceof Error ? error.message : "Error desconocido.";
+        const message = readApiError(error, "Error desconocido.");
         return (
             <Alert variant="destructive">
                 <AlertTitle>Error al cargar almacenes</AlertTitle>
@@ -91,11 +95,13 @@ const WarehousesPage: React.FC = () => {
                         <Map className="h-5 w-5" /> Gestión de Almacenes y Ubicaciones
                     </CardTitle>
                     <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-                        <DialogTrigger asChild>
-                            <Button onClick={handleOpenCreate} className="bg-primary hover:bg-primary/90">
-                                <PlusCircle className="w-4 h-4 mr-2" /> Crear Nuevo Almacén
-                            </Button>
-                        </DialogTrigger>
+                        <PermissionGuard permission={PERMISSIONS.warehouseCreate}>
+                          <DialogTrigger asChild>
+                              <Button onClick={handleOpenCreate} className="bg-primary hover:bg-primary/90">
+                                  <PlusCircle className="w-4 h-4 mr-2" /> Crear Nuevo Almacén
+                              </Button>
+                          </DialogTrigger>
+                        </PermissionGuard>
                         <DialogContent className="sm:max-w-[425px]">
                             <DialogHeader>
                                 <DialogTitle>{editingWarehouse ? 'Editar Almacén' : 'Crear Nuevo Almacén'}</DialogTitle>
@@ -146,14 +152,18 @@ const WarehousesPage: React.FC = () => {
                                             >
                                                 <Pencil className="w-4 h-4" />
                                             </Button>
-                                            <Button 
-                                                variant="destructive" 
-                                                size="sm"
-                                                onClick={() => handleDelete(warehouse.id, warehouse.name)}
-                                                disabled={deleteMutation.isPending || warehouse.isMain}
-                                            >
-                                                <Trash2 className="w-4 h-4" />
-                                            </Button>
+                                            <PermissionGuard permission={PERMISSIONS.warehouseUnlink}>
+                                              <Button 
+                                                  variant="destructive" 
+                                                  size="sm"
+                                                  onClick={() => handleDelete(warehouse.id, warehouse.name)}
+                                                  title="Dar de baja"
+                                                  aria-label={`Dar de baja ${warehouse.name}`}
+                                                  disabled={deleteMutation.isPending || warehouse.isMain}
+                                              >
+                                                  <Trash2 className="w-4 h-4" />
+                                              </Button>
+                                            </PermissionGuard>
                                         </TableCell>
                                     </TableRow>
                                 ))}

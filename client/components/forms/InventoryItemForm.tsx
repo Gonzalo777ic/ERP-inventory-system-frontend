@@ -1,3 +1,5 @@
+import { FormGuard } from "@/components/FormErrorSummary";
+import { readApiError } from "@/lib/apiError";
 import React, { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -9,7 +11,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { useToast } from '@/components/ui/use-toast';
 import { InventoryItem } from '@/types';
 
-import { createInventoryItem, updateInventoryItem } from '@/api/services/inventory-items'; 
+import { createInventoryItem, updateInventoryItem, type InventoryItemPayload } from '@/api/services/inventory-items'; 
 import { useMutation } from '@tanstack/react-query';
 
 
@@ -70,7 +72,7 @@ const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
             console.error("Error al crear el lote de inventario:", error);
             toast({
                 title: "Error",
-                description: `Ocurrió un error al intentar crear el lote.`,
+                description: readApiError(error, "Ocurrió un error al intentar crear el lote."),
                 variant: "destructive",
             });
         },
@@ -78,7 +80,7 @@ const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
 
 
     const updateMutation = useMutation({
-        mutationFn: (data: { id: number, payload: any }) => updateInventoryItem(data.id, data.payload),
+        mutationFn: (data: { id: number, payload: InventoryItemPayload }) => updateInventoryItem(data.id, data.payload),
         onSuccess: (item) => {
             toast({
                 title: "Lote Actualizado",
@@ -90,7 +92,7 @@ const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
             console.error("Error al actualizar el lote de inventario:", error);
             toast({
                 title: "Error",
-                description: `Ocurrió un error al intentar actualizar el lote.`,
+                description: readApiError(error, "Ocurrió un error al intentar actualizar el lote."),
                 variant: "destructive",
             });
         },
@@ -104,7 +106,7 @@ const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
     const onSubmit = (values: InventoryItemFormValues) => {
 
 
-        const payload = {
+        const payload: InventoryItemPayload = {
             productId: values.productId,
             warehouseId: warehouseId,
             currentStock: values.currentStock,
@@ -117,7 +119,7 @@ const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         if (isEditing && defaultItem) {
             updateMutation.mutate({ id: defaultItem.id, payload });
         } else {
-            createMutation.mutate(payload as any); 
+            createMutation.mutate(payload); 
         }
     };
 
@@ -126,6 +128,7 @@ const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
     return (
         <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                <FormGuard form={form} submitError={createMutation.error ?? updateMutation.error} />
                 {}
                 <FormField
                     control={form.control}

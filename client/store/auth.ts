@@ -1,4 +1,15 @@
 import { create } from "zustand";
+import type { User } from "@auth0/auth0-react";
+
+export type AuthUser = User;
+
+const ROLES_CLAIM = "https://valeerp.local/roles";
+const SUPPLIER_CLAIM = "https://valeerp.local/supplier_id";
+
+export function readRoles(claims: Record<string, unknown> | null | undefined): string[] {
+  const roles = claims?.[ROLES_CLAIM];
+  return Array.isArray(roles) ? roles.filter((role): role is string => typeof role === "string") : [];
+}
 
 type Auth0LogoutFunction = (options?: {
   logoutParams?: { returnTo?: string };
@@ -7,7 +18,7 @@ type Auth0LogoutFunction = (options?: {
 interface AuthState {
   token: string | null;
 
-  user: any | null;
+  user: AuthUser | null;
   supplierId: number | null;
   isAuthReady: boolean;
 
@@ -15,13 +26,13 @@ interface AuthState {
 
   auth0LogoutFn: Auth0LogoutFunction | null;
 
-  syncAuth: (isAuthenticated: boolean, user: any | undefined) => void;
+  syncAuth: (isAuthenticated: boolean, user: AuthUser | null | undefined) => void;
 
   setToken: (token: string) => void;
 
   setIsAuthReady: (isReady: boolean) => void;
 
-  setUser: (user: any | null) => void;
+  setUser: (user: AuthUser | null) => void;
 
   setLogoutFunction: (fn: Auth0LogoutFunction) => void;
 
@@ -37,7 +48,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   auth0LogoutFn: null,
 
   syncAuth: (isAuthenticated, user) => {
-    const supplierId = user?.["https://valeerp.local/supplier_id"] || null;
+    const supplierId = user?.[SUPPLIER_CLAIM] || null;
 
     set({
       isAuthenticated,

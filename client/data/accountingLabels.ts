@@ -18,7 +18,7 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   EQUITY: "Patrimonio",
   INCOME: "Ingreso",
   EXPENSE: "Gasto",
-  COST: "Costo",
+  OFF_BALANCE: "Cuentas de orden",
 };
 
 export const JOURNAL_KIND_LABELS: Record<JournalKind, string> = {
@@ -26,24 +26,24 @@ export const JOURNAL_KIND_LABELS: Record<JournalKind, string> = {
   PURCHASES: "Compras",
   BANK: "Banco",
   CASH: "Caja",
-  MISCELLANEOUS: "Misceláneo",
+  MISC: "Misceláneo",
 };
 
 export const ENTRY_STATUS_LABELS: Record<JournalEntryStatus, string> = {
   DRAFT: "Borrador",
   POSTED: "Publicado",
-  ANNULLED: "Anulado",
+  REVERSED: "Anulado",
 };
 
 export const ENTRY_STATUS_BADGE: Record<JournalEntryStatus, BadgeVariant> = {
   DRAFT: "neutral",
   POSTED: "success",
-  ANNULLED: "danger",
+  REVERSED: "danger",
 };
 
 export const INVOICE_KIND_LABELS: Record<AccountingInvoiceKind, string> = {
   CUSTOMER: "Cliente",
-  SUPPLIER: "Proveedor",
+  VENDOR: "Proveedor",
 };
 
 export const INVOICE_STATUS_LABELS: Record<AccountingInvoiceStatus, string> = {

@@ -1,3 +1,5 @@
+import { confirmAction } from "@/components/ConfirmDialog";
+import { parseApiError, readApiError } from "@/lib/apiError";
 import React, { useState, useEffect } from 'react';
 import { Loader2, Trash2, Tag, Calendar, Clock } from 'lucide-react';
 import { useToast } from '../hooks/use-toast.ts';
@@ -51,11 +53,11 @@ const Promotions: React.FC = () => {
     try {
       const data = await PromotionService.getAll();
       setPromotions(data);
-    } catch (e: any) {
+    } catch (e) {
       console.error("Error fetching promotions:", e);
-      const message = e.response?.status === 403 
+      const message = parseApiError(e, "").status === 403 
         ? "No tienes permiso para ver esta sección (solo Admin)."
-        : "El servicio de Promociones no está disponible.";
+        : readApiError(e, "El servicio de Promociones no está disponible.");
       
       setError(message);
       toast({
@@ -69,21 +71,22 @@ const Promotions: React.FC = () => {
   };
 
   const handleDelete = async (id: number, name: string) => {
+    if (!(await confirmAction({ subject: name }))) return;
     try {
       await PromotionService.delete(id);
       toast({
-        title: "Eliminada",
-        description: `La promoción '${name}' ha sido eliminada.`,
+        title: "Dada de baja",
+        description: `La promoción '${name}' ha sido dada de baja.`,
       });
       fetchPromotions();
-    } catch (e: any) {
+    } catch (e) {
       console.error("Error deleting promotion:", e);
-      const message = e.response?.status === 409
-        ? "No se puede eliminar: está asociada a ventas históricas."
-        : "Ocurrió un error al intentar eliminar la promoción.";
+      const message = parseApiError(e, "").status === 409
+        ? "No se puede dar de baja: está asociada a ventas históricas."
+        : readApiError(e, "No se pudo dar de baja la promoción.");
 
       toast({
-        title: "Error de Eliminación",
+        title: "Error al dar de baja",
         description: message,
         variant: "destructive",
       });
@@ -176,29 +179,9 @@ const Promotions: React.FC = () => {
                           />
                           
                           {}
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button variant="destructive" size="icon" className="h-8 w-8">
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>¿Eliminar Promoción {promo.name}?</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  Esta acción eliminará permanentemente la promoción. Asegúrate de que no afecte registros de ventas históricas.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                                <AlertDialogAction 
-                                  onClick={() => handleDelete(promo.id, promo.name)}
-                                  className="bg-red-600 hover:bg-red-700">
-                                  Eliminar
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
+                          <Button variant="destructive" size="icon" className="h-8 w-8" title="Dar de baja" aria-label={`Dar de baja ${promo.name}`} onClick={() => handleDelete(promo.id, promo.name)}>
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
                         </TableCell>
                       </TableRow>
                     );

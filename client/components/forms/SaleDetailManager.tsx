@@ -17,6 +17,8 @@ import { useQuery } from "@tanstack/react-query";
 import { getProducts } from "../../api/services/products";
 
 
+const DEFAULT_TAX_RATE_ID = 1;
+
 interface ProductReference {
     id: number;
     name: string;
@@ -52,13 +54,13 @@ const SaleDetailManager: React.FC<SaleDetailManagerProps> = ({ details, setDetai
         queryFn: async () => {
             const rawProducts = await getProducts();
 
-            return rawProducts.map((p: any) => ({
+            return rawProducts.map((p) => ({
                 id: p.id,
                 name: p.name,
                 sku: p.sku,
                 price: p.price,
 
-                taxRateId: p.taxRateId || 1
+                taxRateId: DEFAULT_TAX_RATE_ID
             }));
         },
         staleTime: 1000 * 60 * 10,
@@ -101,7 +103,7 @@ const SaleDetailManager: React.FC<SaleDetailManagerProps> = ({ details, setDetai
 
         const effectiveTaxRateId = (selectedProduct.taxRateId && selectedProduct.taxRateId > 0) 
             ? selectedProduct.taxRateId 
-            : 1;
+            : DEFAULT_TAX_RATE_ID;
 
         const newDetail: CartItemPayload = {
             productId: selectedProduct.id,
@@ -127,7 +129,7 @@ const SaleDetailManager: React.FC<SaleDetailManagerProps> = ({ details, setDetai
 
     const handleDelete = (tempKey: number) => {
         setDetails(details.filter((item) => item.tempKey !== tempKey));
-        toast({ title: "Ítem Eliminado", description: "El ítem ha sido retirado de la lista." });
+        toast({ title: "Ítem quitado", description: "El ítem se quitó de la lista." });
     };
 
     const totalVenta = details.reduce((sum, item) => sum + item.subtotal, 0);
@@ -237,7 +239,7 @@ const SaleDetailManager: React.FC<SaleDetailManagerProps> = ({ details, setDetai
                                     <TableCell className="font-bold text-slate-700">S/. {item.subtotal.toFixed(2)}</TableCell>
                                     <TableCell className="text-xs text-muted-foreground">{item.taxRateId}</TableCell>
                                     <TableCell className="text-right">
-                                        <Button variant="ghost" size="sm" onClick={() => handleDelete(item.tempKey)} className="hover:bg-red-50 hover:text-red-600">
+                                        <Button type="button" variant="ghost" size="sm" title="Quitar" aria-label="Quitar ítem" onClick={() => handleDelete(item.tempKey)} className="hover:bg-red-50 hover:text-red-600">
                                             <Trash2 className="w-4 h-4" />
                                         </Button>
                                     </TableCell>

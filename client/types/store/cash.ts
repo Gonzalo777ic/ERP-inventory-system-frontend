@@ -1,4 +1,5 @@
 import { Sale, PaymentMethodConfig } from "../store";
+import type { Collection } from "../inventory/collections";
 
 export type CashMovementType = 'INCOME' | 'EXPENSE';
 export type CashMovementStatus = 'PROCESSED' | 'PENDING' | 'ANNULLED';
@@ -10,7 +11,7 @@ export interface CashMovement {
     amount: number;
     
     paymentMethodName: string;
-    collection?: any;
+    collection?: Collection;
     sale?: Sale;     
     
     externalReference?: string;

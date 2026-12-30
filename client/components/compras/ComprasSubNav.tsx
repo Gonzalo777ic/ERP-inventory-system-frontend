@@ -1,14 +1,21 @@
 import { NavLink } from "react-router-dom";
 import {
+  BarChart3,
+  CheckSquare,
   ClipboardList,
+  FileSignature,
   FileText,
   GitCompareArrows,
   PackageCheck,
+  Receipt,
   Settings,
+  Ship,
   ShoppingCart,
+  Undo2,
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PROCUREMENT_PATHS } from "@/pages/purchases/procurementPaths";
 
 const LINKS = [
   { to: "/compras", label: "Resumen", icon: ShoppingCart, end: true },
@@ -37,6 +44,12 @@ const LINKS = [
     icon: PackageCheck,
     end: false,
   },
+  { to: "/compras/facturas-proveedor", label: "Facturas", icon: Receipt, end: false },
+  { to: "/compras/devoluciones-proveedor", label: "Devoluciones", icon: Undo2, end: false },
+  { to: "/compras/acuerdos-marco", label: "Acuerdos marco", icon: FileSignature, end: false },
+  { to: PROCUREMENT_PATHS.landedCosts, label: "Costos de adquisición", icon: Ship, end: false },
+  { to: PROCUREMENT_PATHS.approvals, label: "Aprobaciones", icon: CheckSquare, end: false },
+  { to: PROCUREMENT_PATHS.report, label: "Reporte", icon: BarChart3, end: false },
   { to: "/suppliers", label: "Proveedores", icon: Users, end: false },
   { to: "/compras/configuracion", label: "Configuración", icon: Settings, end: false },
 ] as const;

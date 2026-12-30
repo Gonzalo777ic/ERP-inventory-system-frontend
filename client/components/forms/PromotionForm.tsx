@@ -1,3 +1,5 @@
+import { FormGuard } from "@/components/FormErrorSummary";
+import { parseApiError, readApiError } from "@/lib/apiError";
 import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -53,6 +55,8 @@ const PromotionForm: React.FC<PromotionFormProps> = ({ initialData, onSuccess, t
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [targets, setTargets] = useState<PromotionTarget[]>([]);
   const [targetsLoading, setTargetsLoading] = useState(false);
+  const [submitError, setSubmitError] = useState<unknown>(null);
+  const [targetsTouched, setTargetsTouched] = useState(false);
 
   const form = useForm<PromotionFormData>({
     resolver: zodResolver(formSchema),
@@ -95,6 +99,7 @@ const PromotionForm: React.FC<PromotionFormProps> = ({ initialData, onSuccess, t
 
   const onSubmit = async (data: PromotionFormData) => {
     setIsSubmitting(true);
+    setSubmitError(null);
     
 
     if (data.appliesTo !== 'SALE_TOTAL' && targets.length === 0) {
@@ -145,11 +150,12 @@ const PromotionForm: React.FC<PromotionFormProps> = ({ initialData, onSuccess, t
       onSuccess();
       setOpen(false);
       form.reset(data);
-    } catch (e: any) {
+    } catch (e) {
+      setSubmitError(e);
       console.error("Error al guardar promoción o targets:", e);
-      const message = e.response?.status === 409 
+      const message = parseApiError(e, "").status === 409 
         ? "El nombre de la promoción ya existe."
-        : "Ocurrió un error en el servidor al guardar la promoción.";
+        : readApiError(e, "Ocurrió un error en el servidor al guardar la promoción.");
 
       toast({ title: "Error al Guardar", description: message, variant: "destructive" });
     } finally {
@@ -171,7 +177,12 @@ const PromotionForm: React.FC<PromotionFormProps> = ({ initialData, onSuccess, t
   );
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => {
+        setOpen(next);
+        setSubmitError(null);
+        setTargetsTouched(false);
+        if (!next) form.reset();
+      }}>
       <DialogTrigger asChild>{trigger || defaultTrigger}</DialogTrigger>
       <DialogContent className="sm:max-w-[550px] dark:bg-gray-900">
         <DialogHeader>
@@ -183,6 +194,7 @@ const PromotionForm: React.FC<PromotionFormProps> = ({ initialData, onSuccess, t
         
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4 py-4">
+            <FormGuard form={form} submitError={submitError} extraDirty={targetsTouched} />
             
             {}
             <FormField
@@ -334,7 +346,7 @@ const PromotionForm: React.FC<PromotionFormProps> = ({ initialData, onSuccess, t
                     promotionId={initialData?.id || 0}
                     appliesTo={appliesToWatch}
                     targets={targets}
-                    setTargets={setTargets}
+                    setTargets={(next) => { setTargetsTouched(true); setTargets(next); }}
                 />
             )}
             

@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
+import { readApiError } from "@/lib/apiError";
 import { MrpService } from "@/api/services/mrpService";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { getProducts } from "@/api/services/products";
 import { SearchableDropdown } from "@/components/ui/searchable-dropdown";
 import { Button } from "@/components/ui/button";
@@ -52,15 +54,18 @@ export function RecipeCreateDialog({ open, onOpenChange, presetProductId }: Prop
     label: `${p.sku} — ${p.name}`,
   }));
 
+  const [draftId, setDraftId] = useState<number | null>(null);
+
   const createMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      if (draftId != null) return MrpService.activateBom(draftId);
       if (!productId) throw new Error("Elige el producto terminado.");
       if (!code.trim()) throw new Error("El código de la receta es obligatorio.");
       const validLines = lines.filter((l) => l.componentProductId != null && l.quantityPer > 0);
       if (validLines.length === 0) {
         throw new Error("Agrega al menos un componente con cantidad.");
       }
-      return MrpService.createBom({
+      const draft = await MrpService.createBom({
         code: code.trim().toUpperCase(),
         productId,
         outputQuantity: outputQuantity > 0 ? outputQuantity : DEFAULT_OUTPUT_QTY,
@@ -70,6 +75,9 @@ export function RecipeCreateDialog({ open, onOpenChange, presetProductId }: Prop
           quantityPer: l.quantityPer,
         })),
       });
+      setDraftId(draft.id);
+      queryClient.invalidateQueries({ queryKey: ["mrp-boms"] });
+      return MrpService.activateBom(draft.id);
     },
     onSuccess: (bom) => {
       toast.success(`Receta «${bom.code}» creada.`);
@@ -80,11 +88,13 @@ export function RecipeCreateDialog({ open, onOpenChange, presetProductId }: Prop
       resetForm();
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "No se pudo crear la receta.");
+      toast.error(readApiError(err, "No se pudo crear la receta."));
     },
   });
 
   function resetForm() {
+    setDraftId(null);
+    createMutation.reset();
     setCode("");
     setProductId(presetProductId ?? null);
     setOutputQuantity(DEFAULT_OUTPUT_QTY);
@@ -106,7 +116,24 @@ export function RecipeCreateDialog({ open, onOpenChange, presetProductId }: Prop
           <DialogTitle>Nueva receta (BOM)</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        {productsQuery.isError ? (
+          <QueryErrorState
+            title="No se pudieron cargar los productos"
+            error={productsQuery.error}
+            retrying={productsQuery.isFetching}
+            onRetry={() => void productsQuery.refetch()}
+          />
+        ) : null}
+        {draftId != null && createMutation.isError ? (
+          <QueryErrorState
+            title="La receta quedó en borrador: no se pudo activar"
+            error={createMutation.error}
+            retrying={createMutation.isPending}
+            onRetry={() => createMutation.mutate()}
+          />
+        ) : null}
+
+        <fieldset className="space-y-4 py-2" disabled={draftId != null}>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="recipe-code">Código</Label>
@@ -235,10 +262,16 @@ export function RecipeCreateDialog({ open, onOpenChange, presetProductId }: Prop
               </div>
             ))}
           </div>
-        </div>
+        </fieldset>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              onOpenChange(false);
+              resetForm();
+            }}
+          >
             Cancelar
           </Button>
           <Button
@@ -251,7 +284,7 @@ export function RecipeCreateDialog({ open, onOpenChange, presetProductId }: Prop
             ) : (
               <Plus className="h-4 w-4" />
             )}
-            Crear receta
+            {draftId != null && !createMutation.isPending ? "Activar receta" : "Crear receta"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -2,8 +2,8 @@ import * as React from "react";
 
 import type { ToastActionElement, ToastProps } from "@/components/ui/toast";
 
-const TOAST_LIMIT = 1;
-const TOAST_REMOVE_DELAY = 1000000;
+const TOAST_LIMIT = 3;
+const TOAST_REMOVE_DELAY = 1000;
 
 type ToasterToast = ToastProps & {
   id: string;
@@ -136,7 +136,7 @@ function dispatch(action: Action) {
 
 type Toast = Omit<ToasterToast, "id">;
 
-function toast({ ...props }: Toast) {
+function showToast({ ...props }: Toast) {
   const id = genId();
 
   const update = (props: ToasterToast) =>
@@ -164,6 +164,18 @@ function toast({ ...props }: Toast) {
     update,
   };
 }
+
+type NotifyOptions = { description?: React.ReactNode; duration?: number };
+
+const notify = (variant: ToastProps["variant"]) => (title: React.ReactNode, options: NotifyOptions = {}) =>
+  showToast({ title, variant, ...options });
+
+const toast = Object.assign(showToast, {
+  success: notify("success"),
+  error: notify("destructive"),
+  info: notify("default"),
+  warning: notify("default"),
+});
 
 function useToast() {
   const [state, setState] = React.useState<State>(memoryState);

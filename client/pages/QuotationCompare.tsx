@@ -23,25 +23,23 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   COMPARE_QUERY_STALE_MS,
+  compareQuotations,
   listQuotationsForCompare,
   quotationCompareQueryKeys,
 } from "@/api/services/quotationCompare";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import {
   buildQuotationCompareMatrix,
+  MIN_COMPARE_QUOTATIONS,
   type CompareCell,
   type CompareProductRow,
   type CompareSupplierColumn,
 } from "@/lib/quotationCompare";
 import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
-import { CATALOG_CURRENCY } from "@/types/inventory/catalog";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency as money } from "@/utils/format";
 import type { QuotationStatus } from "@/types/inventory/quotations";
 
 const SEARCH_DEBOUNCE_MS = 250;
-
-function money(amount: number, currency: string = CATALOG_CURRENCY): string {
-  return formatCurrency(amount, currency);
-}
 
 function statusVariant(
   status: QuotationStatus,
@@ -77,7 +75,7 @@ function CompareCellView({
         <span className="font-bold">{money(cell.unitPrice, cell.currency)}</span>
       </div>
       <p className="text-xs text-muted-foreground">
-        Cant. {cell.quantity} · Línea {money(cell.lineTotal, cell.currency)}
+        Cant. {cell.quantity}
       </p>
     </div>
   );
@@ -227,14 +225,13 @@ export default function QuotationCompare() {
   const requirementFilter =
     requirementId != null && Number.isFinite(requirementId) ? requirementId : null;
 
-  const { data, isLoading, isFetching } = useQuery({
+  const listQuery = useQuery({
     queryKey: quotationCompareQueryKeys.list(requirementFilter),
     queryFn: () => listQuotationsForCompare(requirementFilter),
     staleTime: COMPARE_QUERY_STALE_MS,
   });
 
-  const quotations = data?.quotations;
-  const source = data?.source;
+  const { data: quotations, isLoading, isFetching } = listQuery;
 
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [searchInput, setSearchInput] = useState("");
@@ -267,9 +264,22 @@ export default function QuotationCompare() {
     return quotations.filter((q) => selectedIds.includes(q.id));
   }, [quotations, selectedIds]);
 
-  const matrix = useMemo(
-    () => buildQuotationCompareMatrix(selectedQuotations),
+  const compareIds = useMemo(
+    () => selectedQuotations.map((q) => q.id).sort((a, b) => a - b),
     [selectedQuotations],
+  );
+  const canCompare = compareIds.length >= MIN_COMPARE_QUOTATIONS;
+
+  const comparisonQuery = useQuery({
+    queryKey: quotationCompareQueryKeys.comparison(compareIds),
+    queryFn: () => compareQuotations(compareIds),
+    enabled: canCompare,
+    staleTime: COMPARE_QUERY_STALE_MS,
+  });
+
+  const matrix = useMemo(
+    () => buildQuotationCompareMatrix(selectedQuotations, comparisonQuery.data),
+    [selectedQuotations, comparisonQuery.data],
   );
 
   const filteredRows = useMemo(() => {
@@ -280,12 +290,8 @@ export default function QuotationCompare() {
       return matrix.columns.some((col) => {
         const cell = row.cellsByQuotationId[col.quotationId];
         const company = col.supplierName.toLowerCase();
-        const total =
-          col.totalEstimated == null ? "" : String(col.totalEstimated);
-        const line =
-          cell == null
-            ? ""
-            : `${cell.unitPrice} ${cell.lineTotal} ${cell.quantity}`;
+        const total = String(col.totalEstimated);
+        const line = cell == null ? "" : `${cell.unitPrice} ${cell.quantity}`;
         return (
           company.includes(search) ||
           total.includes(search) ||
@@ -304,8 +310,7 @@ export default function QuotationCompare() {
     );
     const byCompany = matrix.columns.filter((col) => {
       const company = col.supplierName.toLowerCase();
-      const total =
-        col.totalEstimated == null ? "" : String(col.totalEstimated);
+      const total = String(col.totalEstimated);
       return (
         company.includes(search) ||
         total.includes(search) ||
@@ -357,9 +362,6 @@ export default function QuotationCompare() {
               Requerimiento #{requirementFilter}
             </Badge>
           ) : null}
-          {source === "fixture" ? (
-            <Badge variant="warning">Usando fixtures locales</Badge>
-          ) : null}
           {isFetching && !isLoading ? (
             <span className="inline-flex items-center text-xs text-muted-foreground">
               <Loader2 className="mr-2 h-3 w-3 animate-spin" />
@@ -385,7 +387,14 @@ export default function QuotationCompare() {
           <h2 className="text-lg font-semibold">Cotizaciones a comparar</h2>
           <Badge variant="neutral">{quotations?.length ?? 0} disponibles</Badge>
         </div>
-        {!quotations || quotations.length === 0 ? (
+        {listQuery.isError ? (
+          <QueryErrorState
+            title="No se pudieron cargar las cotizaciones"
+            error={listQuery.error}
+            retrying={isFetching}
+            onRetry={() => void listQuery.refetch()}
+          />
+        ) : !quotations || quotations.length === 0 ? (
           <p className="text-center py-6 text-muted-foreground">
             {requirementFilter != null
               ? "Este requerimiento aún no tiene cotizaciones comparables."
@@ -423,6 +432,23 @@ export default function QuotationCompare() {
         )}
       </section>
 
+      {listQuery.isError ? null : !canCompare ? (
+        <p className="text-center py-10 text-muted-foreground">
+          Selecciona al menos {MIN_COMPARE_QUOTATIONS} cotizaciones para comparar.
+        </p>
+      ) : comparisonQuery.isLoading ? (
+        <div className="flex items-center justify-center py-10 text-muted-foreground">
+          <Loader2 className="h-8 w-8 animate-spin" />
+          <span className="ml-3">Calculando comparativo…</span>
+        </div>
+      ) : comparisonQuery.isError ? (
+        <QueryErrorState
+          title="No se pudo calcular el comparativo"
+          error={comparisonQuery.error}
+          retrying={comparisonQuery.isFetching}
+          onRetry={() => void comparisonQuery.refetch()}
+        />
+      ) : (
       <Tabs defaultValue="table" className="space-y-4">
         <TabsList>
           <TabsTrigger value="table">Tabla comparativa</TabsTrigger>
@@ -435,6 +461,7 @@ export default function QuotationCompare() {
           <SideBySideCards columns={filteredColumns} rows={filteredRows} />
         </TabsContent>
       </Tabs>
+      )}
     </div>
   );
 }

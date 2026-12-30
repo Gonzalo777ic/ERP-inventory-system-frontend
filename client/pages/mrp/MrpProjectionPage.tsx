@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, Loader2, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { MrpService } from "@/api/services/mrpService";
 import { SalesProjectionService } from "@/api/services/salesProjectionService";
 import { MrpSubNav } from "@/components/mrp/MrpSubNav";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -66,17 +67,13 @@ export default function MrpProjectionPage() {
       setPlan(data);
       toast.success("Proyección de desgaste calculada.");
     },
-    onError: (err: unknown) => {
-      toast.error(
-        err instanceof Error ? err.message : "No se pudo calcular la proyección.",
-      );
-    },
+    onError: () => setPlan(null),
   });
 
   const lookback =
-    salesQuery.data?.lookbackMonths ??
-    finishedQuery.data?.lookbackMonthsHint ??
-    3;
+    salesQuery.data?.lookbackMonths ?? finishedQuery.data?.lookbackMonthsHint;
+  const lookbackLabel = lookback != null ? `${lookback} meses` : "—";
+  const demandReady = finishedQuery.isSuccess && salesQuery.isSuccess;
 
   return (
     <div className="space-y-6">
@@ -87,10 +84,10 @@ export default function MrpProjectionPage() {
             <h1 className="text-3xl font-bold">Proyección y reposición</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Con las ventas emitidas de los últimos {lookback} meses se proyecta
+            Con las ventas emitidas
+            {lookback != null ? ` de los últimos ${lookback} meses` : ""} se proyecta
             el próximo mes y, con cada receta, el desgaste de componentes a
             reponer.
-            {MrpService.isMockMode() ? " (demo local)" : null}
           </p>
         </div>
         <Button
@@ -98,7 +95,7 @@ export default function MrpProjectionPage() {
           disabled={
             planMutation.isPending ||
             demands.length === 0 ||
-            finishedQuery.isLoading
+            !demandReady
           }
           onClick={() => planMutation.mutate()}
         >
@@ -113,11 +110,13 @@ export default function MrpProjectionPage() {
 
       <MrpSubNav />
 
-      {salesQuery.isError ? (
-        <p className="text-sm text-muted-foreground">
-          Sin proyección de ventas del comercial (¿servicio arriba?). Se usará
-          demanda 0 hasta que haya histórico emitido.
-        </p>
+      {planMutation.isError ? (
+        <QueryErrorState
+          title="No se pudo calcular la proyección"
+          error={planMutation.error}
+          retrying={planMutation.isPending}
+          onRetry={() => planMutation.mutate()}
+        />
       ) : null}
 
       <section className="rounded-lg border border-border bg-card shadow-xl overflow-hidden space-y-0">
@@ -127,7 +126,7 @@ export default function MrpProjectionPage() {
             Ventana{" "}
             {salesQuery.data
               ? `${salesQuery.data.fromInclusive} → ${salesQuery.data.toExclusive}`
-              : `${lookback} meses`}
+              : lookbackLabel}
           </p>
         </div>
         {finishedQuery.isLoading || salesQuery.isLoading ? (
@@ -135,6 +134,20 @@ export default function MrpProjectionPage() {
             <Loader2 className="h-6 w-6 animate-spin" />
             <span className="ml-3">Cargando demanda…</span>
           </div>
+        ) : finishedQuery.isError ? (
+          <QueryErrorState
+            title="No se pudieron cargar los productos terminados"
+            error={finishedQuery.error}
+            retrying={finishedQuery.isFetching}
+            onRetry={() => void finishedQuery.refetch()}
+          />
+        ) : salesQuery.isError ? (
+          <QueryErrorState
+            title="No se pudo cargar la proyección de ventas"
+            error={salesQuery.error}
+            retrying={salesQuery.isFetching}
+            onRetry={() => void salesQuery.refetch()}
+          />
         ) : demands.length === 0 ? (
           <p className="text-center py-10 text-muted-foreground">
             No hay productos terminados con receta activa.
@@ -145,7 +158,7 @@ export default function MrpProjectionPage() {
               <TableRow>
                 <TableHead>Producto</TableHead>
                 <TableHead>Receta</TableHead>
-                <TableHead className="text-right">Vendido {lookback}m</TableHead>
+                <TableHead className="text-right">Vendido ({lookbackLabel})</TableHead>
                 <TableHead className="text-right">Proy. próximo mes</TableHead>
               </TableRow>
             </TableHeader>

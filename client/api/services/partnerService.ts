@@ -1,202 +1,102 @@
+import { storeApiBase } from "../apiBases";
 import { httpStore } from "../httpStore";
-import { PARTNER_FIXTURES } from "../../data/partnerFixtures";
+import { pageFetcher } from "../pagination";
+import { fetchAllCommercialPages, type CommercialCatalogItem } from "./commercialApi";
 import type {
-  PartnerListQuery,
+  PartnerCreateRequest,
+  PartnerDocumentTypeView,
+  PartnerNameResponse,
+  PartnerPageItem,
   PartnerResponse,
-  PartnerWriteRequest,
+  PartnerType,
+  PartnerUpdateRequest,
 } from "../../types/partner";
 
-const MOCK_ACTOR = "demo-admin";
-const MOCK_LATENCY_MS = 180;
+const NAME_LOOKUP_BATCH_SIZE = 100;
 
-/** In-memory store so CRUD works without other services. */
-let mockPartners: PartnerResponse[] = PARTNER_FIXTURES.map((p) => ({
-  ...p,
-  types: [...p.types],
-}));
-let nextId = Math.max(0, ...mockPartners.map((p) => p.id)) + 1;
+export const partnerQueryKeys = {
+  all: ["partners"] as const,
+  list: () => [...partnerQueryKeys.all, "list"] as const,
+  types: () => [...partnerQueryKeys.all, "types"] as const,
+  documentTypes: () => [...partnerQueryKeys.all, "document-types"] as const,
+  categories: () => [...partnerQueryKeys.all, "categories"] as const,
+};
 
-function storeApiBase(): string | null {
-  const base = import.meta.env.VITE_STORE_API_URL;
-  if (!base || typeof base !== "string" || base.trim() === "") {
-    return null;
-  }
-  return base.replace(/\/$/, "");
-}
-
-function partnersUrl(suffix = ""): string {
-  const base = storeApiBase();
-  if (!base) {
-    throw new Error("VITE_STORE_API_URL no configurada.");
-  }
-  return `${base}/partners${suffix}`;
-}
-
-/**
- * Demo default: fixtures when no store URL, or when VITE_PARTNERS_USE_MOCK=true.
- * HTTP only when store URL is set and mock is explicitly disabled.
- */
-export function partnersUseMock(): boolean {
-  if (import.meta.env.VITE_PARTNERS_USE_MOCK === "true") return true;
-  if (import.meta.env.VITE_PARTNERS_USE_MOCK === "false" && storeApiBase()) {
-    return false;
-  }
-  return !storeApiBase();
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function matchesSearch(partner: PartnerResponse, search: string): boolean {
-  const q = search.trim().toLowerCase();
-  if (!q) return true;
-  const haystack = [
-    partner.displayName,
-    partner.documentNumber,
-    partner.email,
-    partner.phone,
-    partner.primaryAddress,
-    ...partner.types,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  return haystack.includes(q);
-}
-
-function listFromMock(query: PartnerListQuery = {}): PartnerResponse[] {
-  const includeRetired = query.includeRetired === true;
-  return mockPartners
-    .filter((p) => includeRetired || p.deletedAt === null)
-    .filter((p) => matchesSearch(p, query.search ?? ""))
-    .map((p) => ({ ...p, types: [...p.types] }));
-}
+const partnersUrl = (suffix = "") => `${storeApiBase()}/partners${suffix}`;
 
 export const PartnerService = {
-  isMockMode: (): boolean => partnersUseMock(),
+  async list(type?: PartnerType): Promise<PartnerResponse[]> {
+    return fetchAllCommercialPages<PartnerResponse>(partnersUrl(), { type });
+  },
 
-  async list(query: PartnerListQuery = {}): Promise<PartnerResponse[]> {
-    if (partnersUseMock()) {
-      await delay(MOCK_LATENCY_MS);
-      return listFromMock(query);
-    }
-    const response = await httpStore.get<PartnerResponse[]>(partnersUrl(), {
-      params: {
-        search: query.search || undefined,
-        includeRetired: query.includeRetired === true ? true : undefined,
-      },
-    });
-    return response.data;
+  page: pageFetcher<PartnerPageItem>(httpStore, () => partnersUrl("/page")),
+
+  async listCategories(): Promise<NonNullable<PartnerResponse["category"]>[]> {
+    const { data } = await httpStore.get<NonNullable<PartnerResponse["category"]>[]>(partnersUrl("/categories"));
+    return data;
+  },
+
+  async listTypes(): Promise<CommercialCatalogItem[]> {
+    const { data } = await httpStore.get<CommercialCatalogItem[]>(partnersUrl("/types"));
+    return data;
+  },
+
+  async listDocumentTypes(): Promise<PartnerDocumentTypeView[]> {
+    const { data } = await httpStore.get<PartnerDocumentTypeView[]>(
+      partnersUrl("/document-types"),
+    );
+    return data;
   },
 
   async getById(id: number): Promise<PartnerResponse> {
-    if (partnersUseMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const found = mockPartners.find((p) => p.id === id && p.deletedAt === null);
-      if (!found) throw new Error(`Partner ${id} no encontrado`);
-      return { ...found, types: [...found.types] };
-    }
-    const response = await httpStore.get<PartnerResponse>(partnersUrl(`/${id}`));
-    return response.data;
+    const { data } = await httpStore.get<PartnerResponse>(partnersUrl(`/${id}`));
+    return data;
   },
 
-  async create(payload: PartnerWriteRequest): Promise<PartnerResponse> {
-    if (partnersUseMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const created: PartnerResponse = {
-        id: nextId++,
-        displayName: payload.displayName.trim(),
-        isCompany: payload.isCompany,
-        types: [...payload.types],
-        documentType: payload.documentType,
-        documentNumber: payload.documentNumber?.trim() || null,
-        email: payload.email?.trim() || null,
-        phone: payload.phone?.trim() || null,
-        primaryAddress: payload.primaryAddress?.trim() || null,
-        deletedAt: null,
-        deletedBy: null,
-      };
-      mockPartners = [created, ...mockPartners];
-      return { ...created, types: [...created.types] };
-    }
-    const response = await httpStore.post<PartnerResponse>(partnersUrl(), payload);
-    return response.data;
+  async create(payload: PartnerCreateRequest): Promise<PartnerResponse> {
+    const { data } = await httpStore.post<PartnerResponse>(partnersUrl(), payload);
+    return data;
   },
 
-  async update(
-    id: number,
-    payload: PartnerWriteRequest,
-  ): Promise<PartnerResponse> {
-    if (partnersUseMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const index = mockPartners.findIndex(
-        (p) => p.id === id && p.deletedAt === null,
-      );
-      if (index < 0) throw new Error(`Partner ${id} no encontrado`);
-      const updated: PartnerResponse = {
-        ...mockPartners[index],
-        displayName: payload.displayName.trim(),
-        isCompany: payload.isCompany,
-        types: [...payload.types],
-        documentType: payload.documentType,
-        documentNumber: payload.documentNumber?.trim() || null,
-        email: payload.email?.trim() || null,
-        phone: payload.phone?.trim() || null,
-        primaryAddress: payload.primaryAddress?.trim() || null,
-      };
-      mockPartners = [
-        ...mockPartners.slice(0, index),
-        updated,
-        ...mockPartners.slice(index + 1),
-      ];
-      return { ...updated, types: [...updated.types] };
+  async update(id: number, payload: PartnerUpdateRequest): Promise<PartnerResponse> {
+    const { data } = await httpStore.put<PartnerResponse>(partnersUrl(`/${id}`), payload);
+    return data;
+  },
+
+  /** Soft-delete (dar de baja). The backend answers 204. */
+  async retire(id: number): Promise<void> {
+    await httpStore.post(partnersUrl(`/${id}/retire`));
+  },
+
+  async namesById(ids: number[]): Promise<Map<number, string>> {
+    const unique = Array.from(new Set(ids));
+    const batches: number[][] = [];
+    for (let i = 0; i < unique.length; i += NAME_LOOKUP_BATCH_SIZE) {
+      batches.push(unique.slice(i, i + NAME_LOOKUP_BATCH_SIZE));
     }
-    const response = await httpStore.put<PartnerResponse>(
-      partnersUrl(`/${id}`),
-      payload,
+    const results = await Promise.all(
+      batches.map(async (batch) => {
+        const { data } = await httpStore.get<PartnerNameResponse[]>(partnersUrl("/names"), {
+          params: { ids: batch.join(",") },
+        });
+        return data;
+      }),
     );
-    return response.data;
-  },
-
-  /**
-   * Soft-delete (dar de baja). Never physical DELETE.
-   * API: POST /partners/{id}/retire
-   */
-  async retire(id: number): Promise<PartnerResponse> {
-    if (partnersUseMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const index = mockPartners.findIndex(
-        (p) => p.id === id && p.deletedAt === null,
-      );
-      if (index < 0) {
-        throw new Error(`Partner ${id} no encontrado o ya dado de baja`);
-      }
-      const retired: PartnerResponse = {
-        ...mockPartners[index],
-        deletedAt: new Date().toISOString(),
-        deletedBy: MOCK_ACTOR,
-      };
-      mockPartners = [
-        ...mockPartners.slice(0, index),
-        retired,
-        ...mockPartners.slice(index + 1),
-      ];
-      return { ...retired, types: [...retired.types] };
-    }
-    const response = await httpStore.post<PartnerResponse>(
-      partnersUrl(`/${id}/retire`),
-    );
-    return response.data;
-  },
-
-  /** Test/demo helper: restore mock seed. */
-  resetMockStore(): void {
-    if (!partnersUseMock()) return;
-    mockPartners = PARTNER_FIXTURES.map((p) => ({
-      ...p,
-      types: [...p.types],
-    }));
-    nextId = Math.max(0, ...mockPartners.map((p) => p.id)) + 1;
+    return new Map(results.flat().map((row) => [row.id, row.name]));
   },
 };
+
+/** Adds the partner name to records that only carry partnerId. */
+export async function withPartnerNames<T extends { partnerId: number }>(
+  records: T[],
+): Promise<(T & { partnerName: string | null })[]> {
+  const names = await PartnerService.namesById(records.map((record) => record.partnerId));
+  return records.map((record) => ({
+    ...record,
+    partnerName: names.get(record.partnerId) ?? null,
+  }));
+}
+
+export function partnerLabel(record: { partnerId: number; partnerName: string | null }): string {
+  return record.partnerName ?? `Partner #${record.partnerId}`;
+}

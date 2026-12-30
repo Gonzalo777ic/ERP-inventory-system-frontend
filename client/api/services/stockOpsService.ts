@@ -1,503 +1,294 @@
 import { http } from "../http";
 import {
-  cloneCycleCounts,
-  clonePickings,
-  cloneStockDashboard,
-  STOCK_ADJUSTMENT_ENTRY_POINTS,
-} from "../../data/stockFixtures";
-import { getProducts } from "./products";
-import { getAllWarehouses } from "./warehouse";
-import type {
-  CreatePickingPayload,
-  CycleCountListQuery,
-  CycleCountResponse,
-  OperationType,
-  PickingListQuery,
-  PickingResponse,
-  PickingStatus,
-  StockAdjustmentEntryPoint,
-  StockDashboardSummary,
+  productLabel,
+  warehouseLabel,
+  type InventoryLabels,
+} from "./inventoryLabels";
+import {
+  OPEN_CYCLE_COUNT_STATUSES,
+  OPEN_PICKING_STATUSES,
+  type CreateCycleCountPayload,
+  type CreatePickingPayload,
+  type CycleCountListQuery,
+  type CycleCountResponse,
+  type CycleCountStatus,
+  type OperationType,
+  type PickingListQuery,
+  type PickingResponse,
+  type PickingStatus,
+  type StockDashboardSummary,
 } from "../../types/inventory/stockOps";
 
-const MOCK_LATENCY_MS = 180;
+const DASHBOARD_URL = "/inventory/stock-dashboard";
+const PICKINGS_URL = "/inventory/pickings";
+const CYCLE_COUNTS_URL = "/inventory/cycle-counts";
 
-let mockPickings: PickingResponse[] = clonePickings();
-let mockCycleCounts: CycleCountResponse[] = cloneCycleCounts();
-
-function inventoryBaseUrl(): string | null {
-  const base = import.meta.env.VITE_INVENTORY_API_URL;
-  if (!base || typeof base !== "string" || base.trim() === "") {
-    return null;
-  }
-  return base.replace(/\/$/, "");
-}
-
-/**
- * Mock unless an inventory API base is set and mock is explicitly disabled.
- */
-function useStockMock(): boolean {
-  if (import.meta.env.VITE_STOCK_USE_MOCK === "true") return true;
-  if (import.meta.env.VITE_STOCK_USE_MOCK === "false" && inventoryBaseUrl()) {
-    return false;
-  }
-  return !inventoryBaseUrl();
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function matchesText(haystack: string, search?: string): boolean {
-  if (!search?.trim()) return true;
-  return haystack.toLowerCase().includes(search.trim().toLowerCase());
-}
-
-function filterPickings(
-  rows: PickingResponse[],
-  query: PickingListQuery,
-): PickingResponse[] {
-  return rows
-    .filter((p) => {
-      if (query.status === "OPEN") {
-        return p.status === "DRAFT" || p.status === "CONFIRMED";
-      }
-      if (query.status) return p.status === query.status;
-      return true;
-    })
-    .filter((p) =>
-      matchesText(
-        [
-          p.name,
-          p.warehouseCode,
-          p.operationType,
-          p.sourceLocationCode,
-          p.destLocationCode,
-          ...p.lines.map((l) => `${l.productSku} ${l.productName}`),
-        ].join(" "),
-        query.search,
-      ),
-    )
-    .map((p) => ({ ...p, lines: p.lines.map((l) => ({ ...l })) }))
-    .sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt));
-}
-
-function filterCycleCounts(
-  rows: CycleCountResponse[],
-  query: CycleCountListQuery,
-): CycleCountResponse[] {
-  return rows
-    .filter((c) => {
-      if (query.status === "OPEN") {
-        return c.status === "DRAFT" || c.status === "IN_PROGRESS";
-      }
-      if (query.status) return c.status === query.status;
-      return true;
-    })
-    .filter((c) =>
-      matchesText(
-        [
-          c.name,
-          c.warehouseCode,
-          c.locationCode,
-          ...c.lines.map((l) => `${l.productSku} ${l.productName}`),
-        ].join(" "),
-        query.search,
-      ),
-    )
-    .map((c) => ({ ...c, lines: c.lines.map((l) => ({ ...l })) }))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
-
+/** Mirrors PickingDtos.PickingResponse. */
 type PickingWire = {
   id: number;
-  code?: string;
-  operationType: string;
-  status: string;
-  sourceWarehouseId?: number | null;
-  destinationWarehouseId?: number | null;
-  notes?: string | null;
-  createdAt?: string;
-  confirmedAt?: string | null;
-  completedAt?: string | null;
-  cancelledAt?: string | null;
-  lines?: Array<{
+  companyId: number;
+  code: string;
+  operationType: OperationType;
+  status: PickingStatus;
+  sourceWarehouseId: number | null;
+  destinationWarehouseId: number | null;
+  notes: string | null;
+  createdAt: string | null;
+  confirmedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  createdBy: string | null;
+  lines: Array<{
     id: number;
     productId: number;
-    quantity?: number;
-    inventoryItemId?: number | null;
-    lotNumber?: string | null;
-    reserved?: boolean;
+    quantity: number;
+    inventoryItemId: number | null;
+    lotNumber: string | null;
+    serialNumber: string | null;
+    sourceLocationId: number | null;
+    destinationLocationId: number | null;
+    reserved: boolean;
   }>;
 };
 
-type CatalogMaps = {
-  products: Map<number, { sku: string; name: string; uom: string }>;
-  warehouses: Map<number, string>;
-};
-
-async function loadCatalogMaps(): Promise<CatalogMaps> {
-  const [products, warehouses] = await Promise.all([
-    getProducts(),
-    getAllWarehouses(),
-  ]);
-  return {
-    products: new Map(
-      products.map((product) => [
-        product.id as number,
-        {
-          sku: product.sku,
-          name: product.name,
-          uom: product.unitOfMeasureName || "U",
-        },
-      ]),
-    ),
-    warehouses: new Map(
-      warehouses.map((warehouse) => [warehouse.id, warehouse.name]),
-    ),
-  };
-}
-
-function toPicking(
-  raw: PickingWire,
-  catalogs?: CatalogMaps,
-): PickingResponse {
-  const lines = (raw.lines ?? []).map((line) => {
-    const product = catalogs?.products.get(line.productId);
-    const qty = line.quantity ?? 0;
-    return {
-      id: line.id,
-      productId: line.productId,
-      productSku: product?.sku ?? `P-${line.productId}`,
-      productName: product?.name ?? `Producto #${line.productId}`,
-      lotNumber: line.lotNumber ?? null,
-      demandQty: qty,
-      reservedQty: line.reserved ? qty : 0,
-      doneQty: raw.status === "DONE" ? qty : 0,
-      uom: product?.uom ?? "U",
-    };
-  });
-  const totalDemandQty = lines.reduce((sum, line) => sum + line.demandQty, 0);
-  const totalDoneQty = lines.reduce((sum, line) => sum + line.doneQty, 0);
-  const sourceId = raw.sourceWarehouseId ?? null;
-  const destId = raw.destinationWarehouseId ?? null;
-  return {
-    id: raw.id,
-    name: raw.code ?? String(raw.id),
-    operationType: raw.operationType as OperationType,
-    status: raw.status as PickingStatus,
-    sourceLocationCode:
-      (sourceId != null && catalogs?.warehouses.get(sourceId)) ||
-      placeCode(sourceId),
-    destLocationCode:
-      (destId != null && catalogs?.warehouses.get(destId)) || placeCode(destId),
-    warehouseCode:
-      (sourceId != null && catalogs?.warehouses.get(sourceId)) ||
-      placeCode(sourceId),
-    scheduledAt: raw.createdAt ?? "",
-    confirmedAt: raw.confirmedAt ?? null,
-    doneAt: raw.completedAt ?? null,
-    cancelledAt: raw.cancelledAt ?? null,
-    lines,
-    totalDemandQty,
-    totalDoneQty,
-  };
-}
-
+/** Mirrors CycleCountDtos.CycleCountResponse. */
 type CycleCountWire = {
   id: number;
-  code?: string;
-  warehouseId?: number | null;
-  status: CycleCountResponse["status"];
-  createdAt?: string;
-  completedAt?: string | null;
-  cancelledAt?: string | null;
-  lines?: Array<{
+  companyId: number;
+  code: string;
+  warehouseId: number;
+  status: CycleCountStatus;
+  notes: string | null;
+  createdAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  createdBy: string | null;
+  lines: Array<{
     id: number;
     productId: number;
-    systemQuantity?: number;
-    countedQuantity?: number | null;
-    adjustmentDelta?: number | null;
+    inventoryItemId: number;
+    systemQuantity: number;
+    countedQuantity: number | null;
+    adjustmentDelta: number | null;
   }>;
 };
 
-function placeCode(id: number | null | undefined): string {
-  return id == null ? "—" : String(id);
+function toPicking(raw: PickingWire): PickingResponse {
+  return labelPicking({
+    id: raw.id,
+    name: raw.code,
+    operationType: raw.operationType,
+    status: raw.status,
+    sourceWarehouseId: raw.sourceWarehouseId,
+    destinationWarehouseId: raw.destinationWarehouseId,
+    sourceLocationCode: "",
+    destLocationCode: "",
+    warehouseCode: "",
+    scheduledAt: raw.createdAt ?? "",
+    confirmedAt: raw.confirmedAt,
+    doneAt: raw.completedAt,
+    cancelledAt: raw.cancelledAt,
+    lines: (raw.lines ?? []).map((line) => ({
+      id: line.id,
+      productId: line.productId,
+      productSku: "",
+      productName: "",
+      lotNumber: line.lotNumber,
+      serialNumber: line.serialNumber,
+      sourceLocationId: line.sourceLocationId,
+      destinationLocationId: line.destinationLocationId,
+      quantity: line.quantity,
+      reserved: line.reserved,
+      uom: "",
+    })),
+  });
 }
 
 function toCycleCount(raw: CycleCountWire): CycleCountResponse {
   const lines = (raw.lines ?? []).map((line) => ({
     id: line.id,
     productId: line.productId,
+    inventoryItemId: line.inventoryItemId,
     productSku: "",
     productName: "",
-    lotNumber: null,
-    theoreticalQty: line.systemQuantity ?? 0,
-    countedQty: line.countedQuantity ?? null,
-    differenceQty: line.adjustmentDelta ?? null,
+    theoreticalQty: line.systemQuantity,
+    countedQty: line.countedQuantity,
+    differenceQty: line.adjustmentDelta,
     uom: "",
   }));
-  return {
+  return labelCycleCount({
     id: raw.id,
-    name: raw.code ?? String(raw.id),
-    warehouseCode: placeCode(raw.warehouseId),
-    locationCode: "—",
+    name: raw.code,
+    warehouseId: raw.warehouseId,
+    warehouseCode: "",
     status: raw.status,
+    notes: raw.notes,
     createdAt: raw.createdAt ?? "",
-    completedAt: raw.completedAt ?? null,
-    cancelledAt: raw.cancelledAt ?? null,
+    startedAt: raw.startedAt,
+    completedAt: raw.completedAt,
+    cancelledAt: raw.cancelledAt,
     lines,
     lineCount: lines.length,
     varianceLineCount: lines.filter((line) => (line.differenceQty ?? 0) !== 0).length,
+  });
+}
+
+export function labelPicking(
+  picking: PickingResponse,
+  labels?: InventoryLabels,
+): PickingResponse {
+  const source = warehouseLabel(labels, picking.sourceWarehouseId);
+  return {
+    ...picking,
+    sourceLocationCode: source,
+    destLocationCode: warehouseLabel(labels, picking.destinationWarehouseId),
+    warehouseCode: source,
+    lines: picking.lines.map((line) => {
+      const product = productLabel(labels, line.productId);
+      return { ...line, productSku: product.sku, productName: product.name, uom: product.uom };
+    }),
   };
 }
 
-export const StockOpsService = {
-  isMockMode: (): boolean => useStockMock(),
+export function labelCycleCount(
+  count: CycleCountResponse,
+  labels?: InventoryLabels,
+): CycleCountResponse {
+  return {
+    ...count,
+    warehouseCode: warehouseLabel(labels, count.warehouseId),
+    lines: count.lines.map((line) => {
+      const product = productLabel(labels, line.productId);
+      return { ...line, productSku: product.sku, productName: product.name, uom: product.uom };
+    }),
+  };
+}
 
+function matchesText(parts: string[], search?: string): boolean {
+  const needle = search?.trim().toLowerCase();
+  if (!needle) return true;
+  return parts.join(" ").toLowerCase().includes(needle);
+}
+
+/** The API has no status or text filters, so lists are filtered on the client. */
+export function filterPickings(
+  rows: PickingResponse[],
+  query: PickingListQuery,
+): PickingResponse[] {
+  return rows
+    .filter((p) => {
+      if (!query.status) return true;
+      if (query.status === "OPEN") return OPEN_PICKING_STATUSES.includes(p.status);
+      return p.status === query.status;
+    })
+    .filter((p) =>
+      matchesText(
+        [
+          p.name,
+          p.operationType,
+          p.sourceLocationCode,
+          p.destLocationCode,
+          ...p.lines.map((l) => `${l.productSku} ${l.productName}`),
+        ],
+        query.search,
+      ),
+    )
+    .sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt));
+}
+
+export function filterCycleCounts(
+  rows: CycleCountResponse[],
+  query: CycleCountListQuery,
+): CycleCountResponse[] {
+  return rows
+    .filter((c) => {
+      if (!query.status) return true;
+      if (query.status === "OPEN") return OPEN_CYCLE_COUNT_STATUSES.includes(c.status);
+      return c.status === query.status;
+    })
+    .filter((c) =>
+      matchesText(
+        [c.name, c.warehouseCode, ...c.lines.map((l) => `${l.productSku} ${l.productName}`)],
+        query.search,
+      ),
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+async function pickingAction(
+  id: number,
+  action: "confirm" | "complete" | "cancel",
+): Promise<PickingResponse> {
+  const { data } = await http.post<PickingWire>(`${PICKINGS_URL}/${id}/${action}`);
+  return toPicking(data);
+}
+
+export const StockOpsService = {
   getDashboard: async (): Promise<StockDashboardSummary> => {
-    if (useStockMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const openPickingCount = mockPickings.filter(
-        (p) => p.status === "DRAFT" || p.status === "CONFIRMED",
-      ).length;
-      const pendingCycleCountCount = mockCycleCounts.filter(
-        (c) => c.status === "DRAFT" || c.status === "IN_PROGRESS",
-      ).length;
-      const dashboard = cloneStockDashboard();
-      return {
-        ...dashboard,
-        openPickingCount,
-        pendingCycleCountCount,
-      };
-    }
-    const response = await http.get<StockDashboardSummary>(
-      "/inventory/stock-dashboard",
-    );
-    return response.data;
+    const { data } = await http.get<StockDashboardSummary>(DASHBOARD_URL);
+    return data;
   },
 
-  listPickings: async (
-    query: PickingListQuery = {},
-  ): Promise<PickingResponse[]> => {
-    if (useStockMock()) {
-      await delay(MOCK_LATENCY_MS);
-      return filterPickings(mockPickings, query);
-    }
-    const [response, catalogs] = await Promise.all([
-      http.get<PickingWire[]>("/inventory/pickings"),
-      loadCatalogMaps(),
-    ]);
-    return filterPickings(
-      response.data.map((row) => toPicking(row, catalogs)),
-      query,
-    );
+  listPickings: async (query: PickingListQuery = {}): Promise<PickingResponse[]> => {
+    const { data } = await http.get<PickingWire[]>(PICKINGS_URL);
+    return filterPickings(data.map(toPicking), query);
   },
 
   getPicking: async (id: number): Promise<PickingResponse> => {
-    if (useStockMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const found = mockPickings.find((p) => p.id === id);
-      if (!found) throw new Error(`Picking ${id} no encontrado.`);
-      return { ...found, lines: found.lines.map((l) => ({ ...l })) };
-    }
-    const [response, catalogs] = await Promise.all([
-      http.get<PickingWire>(`/inventory/pickings/${id}`),
-      loadCatalogMaps(),
-    ]);
-    return toPicking(response.data, catalogs);
+    const { data } = await http.get<PickingWire>(`${PICKINGS_URL}/${id}`);
+    return toPicking(data);
   },
 
   createPicking: async (payload: CreatePickingPayload): Promise<PickingResponse> => {
-    if (useStockMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const id = Math.max(0, ...mockPickings.map((row) => row.id)) + 1;
-      const created: PickingResponse = {
-        id,
-        name: payload.code.trim().toUpperCase(),
-        operationType: payload.operationType,
-        status: "DRAFT",
-        sourceLocationCode: String(payload.sourceWarehouseId),
-        destLocationCode: payload.destinationWarehouseId
-          ? String(payload.destinationWarehouseId)
-          : "—",
-        warehouseCode: String(payload.sourceWarehouseId),
-        scheduledAt: new Date().toISOString(),
-        confirmedAt: null,
-        doneAt: null,
-        cancelledAt: null,
-        totalDemandQty: payload.lines.reduce((sum, line) => sum + line.quantity, 0),
-        totalDoneQty: 0,
-        lines: payload.lines.map((line, index) => ({
-          id: id * 100 + index,
-          productId: line.productId,
-          productSku: `P-${line.productId}`,
-          productName: `Producto #${line.productId}`,
-          lotNumber: line.lotNumber ?? null,
-          demandQty: line.quantity,
-          reservedQty: 0,
-          doneQty: 0,
-          uom: "U",
-        })),
-      };
-      mockPickings = [created, ...mockPickings];
-      return { ...created, lines: created.lines.map((line) => ({ ...line })) };
-    }
-    const [response, catalogs] = await Promise.all([
-      http.post<PickingWire>("/inventory/pickings", payload),
-      loadCatalogMaps(),
-    ]);
-    return toPicking(response.data, catalogs);
+    const { data } = await http.post<PickingWire>(PICKINGS_URL, payload);
+    return toPicking(data);
   },
 
-  confirmPicking: async (id: number): Promise<PickingResponse> => {
-    if (useStockMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const current = mockPickings.find((row) => row.id === id);
-      if (!current) throw new Error(`Picking ${id} no encontrado.`);
-      if (current.status !== "DRAFT") {
-        throw new Error("Solo se confirma un picking en borrador.");
-      }
-      const confirmed: PickingResponse = {
-        ...current,
-        status: "CONFIRMED",
-        confirmedAt: new Date().toISOString(),
-        lines: current.lines.map((line) => ({
-          ...line,
-          reservedQty:
-            current.operationType === "RECEIPT" ? 0 : line.demandQty,
-        })),
-      };
-      mockPickings = mockPickings.map((row) => (row.id === id ? confirmed : row));
-      return { ...confirmed, lines: confirmed.lines.map((line) => ({ ...line })) };
-    }
-    const [response, catalogs] = await Promise.all([
-      http.post<PickingWire>(`/inventory/pickings/${id}/confirm`),
-      loadCatalogMaps(),
-    ]);
-    return toPicking(response.data, catalogs);
+  confirmPicking: (id: number): Promise<PickingResponse> => pickingAction(id, "confirm"),
+
+  completePicking: (id: number): Promise<PickingResponse> => pickingAction(id, "complete"),
+
+  /** Cancels a picking document. Never a physical delete. */
+  cancelPicking: (id: number): Promise<PickingResponse> => pickingAction(id, "cancel"),
+
+  listCycleCounts: async (query: CycleCountListQuery = {}): Promise<CycleCountResponse[]> => {
+    const { data } = await http.get<CycleCountWire[]>(CYCLE_COUNTS_URL);
+    return filterCycleCounts(data.map(toCycleCount), query);
   },
 
-  completePicking: async (id: number): Promise<PickingResponse> => {
-    if (useStockMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const current = mockPickings.find((row) => row.id === id);
-      if (!current) throw new Error(`Picking ${id} no encontrado.`);
-      if (current.status !== "CONFIRMED") {
-        throw new Error("Solo se completa un picking confirmado.");
-      }
-      const done: PickingResponse = {
-        ...current,
-        status: "DONE",
-        doneAt: new Date().toISOString(),
-        totalDoneQty: current.totalDemandQty,
-        lines: current.lines.map((line) => ({
-          ...line,
-          reservedQty: 0,
-          doneQty: line.demandQty,
-        })),
-      };
-      mockPickings = mockPickings.map((row) => (row.id === id ? done : row));
-      return { ...done, lines: done.lines.map((line) => ({ ...line })) };
-    }
-    const [response, catalogs] = await Promise.all([
-      http.post<PickingWire>(`/inventory/pickings/${id}/complete`),
-      loadCatalogMaps(),
-    ]);
-    return toPicking(response.data, catalogs);
+  /** The server snapshots the system quantity of each quant. */
+  createCycleCount: async (payload: CreateCycleCountPayload): Promise<CycleCountResponse> => {
+    const { data } = await http.post<CycleCountWire>(CYCLE_COUNTS_URL, payload);
+    return toCycleCount(data);
   },
 
-  /**
-   * Cancel / reverse a picking document. Never physical delete.
-   * API: POST /inventory/pickings/{id}/cancel
-   */
-  cancelPicking: async (id: number): Promise<PickingResponse> => {
-    if (useStockMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const current = mockPickings.find((p) => p.id === id);
-      if (!current) throw new Error(`Picking ${id} no encontrado.`);
-      if (current.status === "DONE") {
-        throw new Error("Un picking hecho no se anula aquí; use reverso.");
-      }
-      if (current.status === "CANCELLED") {
-        return { ...current, lines: current.lines.map((l) => ({ ...l })) };
-      }
-      const cancelled: PickingResponse = {
-        ...current,
-        status: "CANCELLED",
-        cancelledAt: new Date().toISOString(),
-        lines: current.lines.map((l) => ({
-          ...l,
-          reservedQty: 0,
-        })),
-      };
-      mockPickings = mockPickings.map((p) => (p.id === id ? cancelled : p));
-      return { ...cancelled, lines: cancelled.lines.map((l) => ({ ...l })) };
-    }
-    const [response, catalogs] = await Promise.all([
-      http.post<PickingWire>(`/inventory/pickings/${id}/cancel`),
-      loadCatalogMaps(),
-    ]);
-    return toPicking(response.data, catalogs);
+  startCycleCount: async (id: number): Promise<CycleCountResponse> => {
+    const { data } = await http.post<CycleCountWire>(`${CYCLE_COUNTS_URL}/${id}/start`);
+    return toCycleCount(data);
   },
 
-  listCycleCounts: async (
-    query: CycleCountListQuery = {},
-  ): Promise<CycleCountResponse[]> => {
-    if (useStockMock()) {
-      await delay(MOCK_LATENCY_MS);
-      return filterCycleCounts(mockCycleCounts, query);
-    }
-    const response = await http.get<CycleCountWire[]>("/inventory/cycle-counts");
-    return filterCycleCounts(response.data.map(toCycleCount), query);
-  },
-
-  /**
-   * Cancel an open cycle count. Never physical delete.
-   * API: POST /inventory/cycle-counts/{id}/cancel
-   */
-  cancelCycleCount: async (id: number): Promise<CycleCountResponse> => {
-    if (useStockMock()) {
-      await delay(MOCK_LATENCY_MS);
-      const current = mockCycleCounts.find((c) => c.id === id);
-      if (!current) throw new Error(`Conteo ${id} no encontrado.`);
-      if (current.status === "DONE") {
-        throw new Error(
-          "Un conteo hecho no se anula; las diferencias ya son movimientos del libro.",
-        );
-      }
-      if (current.status === "CANCELLED") {
-        return { ...current, lines: current.lines.map((l) => ({ ...l })) };
-      }
-      const cancelled: CycleCountResponse = {
-        ...current,
-        status: "CANCELLED",
-        cancelledAt: new Date().toISOString(),
-      };
-      mockCycleCounts = mockCycleCounts.map((c) =>
-        c.id === id ? cancelled : c,
-      );
-      return { ...cancelled, lines: cancelled.lines.map((l) => ({ ...l })) };
-    }
-    const response = await http.post<CycleCountWire>(
-      `/inventory/cycle-counts/${id}/cancel`,
+  recordCycleCountLine: async (
+    id: number,
+    lineId: number,
+    countedQuantity: number,
+  ): Promise<CycleCountResponse> => {
+    const { data } = await http.post<CycleCountWire>(
+      `${CYCLE_COUNTS_URL}/${id}/lines/${lineId}/count`,
+      { countedQuantity },
     );
-    return toCycleCount(response.data);
+    return toCycleCount(data);
   },
 
-  listAdjustmentEntryPoints: async (): Promise<
-    StockAdjustmentEntryPoint[]
-  > => {
-    if (useStockMock()) {
-      await delay(MOCK_LATENCY_MS);
-      return STOCK_ADJUSTMENT_ENTRY_POINTS.map((e) => ({ ...e }));
-    }
-    return STOCK_ADJUSTMENT_ENTRY_POINTS.map((entry) => ({ ...entry }));
+  /** Applies the differences as adjustment movements. */
+  completeCycleCount: async (id: number): Promise<CycleCountResponse> => {
+    const { data } = await http.post<CycleCountWire>(`${CYCLE_COUNTS_URL}/${id}/complete`);
+    return toCycleCount(data);
   },
 
-  /** Test/demo helper — resets in-memory fixtures. */
-  resetMockStore: (): void => {
-    if (!useStockMock()) return;
-    mockPickings = clonePickings();
-    mockCycleCounts = cloneCycleCounts();
+  /** Cancels an open cycle count. Never a physical delete. */
+  cancelCycleCount: async (id: number): Promise<CycleCountResponse> => {
+    const { data } = await http.post<CycleCountWire>(`${CYCLE_COUNTS_URL}/${id}/cancel`);
+    return toCycleCount(data);
   },
 };

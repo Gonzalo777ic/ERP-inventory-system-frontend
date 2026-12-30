@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
-import toast from "react-hot-toast";
+import { toast } from "@/hooks/use-toast";
 import { DispatchGuideService, dispatchQueryKeys } from "@/api/services/dispatchGuideService";
 import { dispatchService } from "@/api/services/dispatchService";
 import { Button } from "@/components/ui/button";

@@ -1,10 +1,12 @@
+import { confirmAction } from "@/components/ConfirmDialog";
+import { readApiError } from "@/lib/apiError";
 import React, { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card';
 import { Search, Loader2, PlusCircle, Pencil, Trash2, Tag } from 'lucide-react';
 import { Input } from '../components/ui/input';
 import { Button } from '../components/ui/button';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'; 
-import { toast } from 'sonner';
+import { toast } from "@/hooks/use-toast";
 import { 
     Table, TableBody, TableCell, TableHead, TableHeader, TableRow 
 } from '../components/ui/table';
@@ -24,9 +26,6 @@ const Brands: React.FC = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [selectedBrand, setSelectedBrand] = useState<Brand | null>(null);
-    const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
-    const [brandToDeleteId, setBrandToDeleteId] = useState<number | null>(null);
-    const [brandToDeleteName, setBrandToDeleteName] = useState<string>('');
 
 
     const { 
@@ -42,14 +41,11 @@ const Brands: React.FC = () => {
     const deleteMutation = useMutation({
         mutationFn: (id: number) => deleteBrand(id),
         onSuccess: () => {
-            toast.success(`Marca "${brandToDeleteName}" eliminada.`);
+            toast.success("Marca dada de baja.");
             queryClient.invalidateQueries({ queryKey: ['brands'] });
-            setIsDeleteConfirmOpen(false);
-            setBrandToDeleteId(null);
-            setBrandToDeleteName('');
         },
-        onError: (error: any) => {
-            const errorMessage = error.response?.data?.message || "Error al eliminar la marca. Podría estar en uso.";
+        onError: (error) => {
+            const errorMessage = readApiError(error, "Error al dar de baja la marca. Podría estar en uso.");
             toast.error(errorMessage);
         }
     });
@@ -74,23 +70,13 @@ const Brands: React.FC = () => {
     };
 
 
-    const handleConfirmDelete = (brand: Brand) => {
-        if (brand.id) {
-            setBrandToDeleteId(brand.id);
-            setBrandToDeleteName(brand.name);
-            setIsDeleteConfirmOpen(true);
-        }
-    };
-
-    const handleDeleteExecute = () => {
-        if (brandToDeleteId) {
-            deleteMutation.mutate(brandToDeleteId);
-        }
+    const handleConfirmDelete = async (brand: Brand) => {
+      if (brand.id && (await confirmAction({ subject: brand.name }))) deleteMutation.mutate(brand.id);
     };
 
 
     if (error) {
-        const message = error instanceof Error ? error.message : "Error desconocido.";
+        const message = readApiError(error, "Error desconocido.");
         let errorMessage = `Error al cargar las marcas: ${message}`;
         if (message.includes('403')) {
             errorMessage = "Acceso Denegado (403): No tienes permiso para ver las marcas.";
@@ -192,6 +178,8 @@ const Brands: React.FC = () => {
                                                 <Button 
                                                     variant="ghost" 
                                                     size="icon"
+                                                    title="Dar de baja"
+                                                    aria-label="Dar de baja"
                                                     onClick={() => brand.id && handleConfirmDelete(brand)}
                                                     className="text-red-600 hover:bg-red-100 dark:text-red-400 dark:hover:bg-gray-700"
                                                     disabled={deleteMutation.isPending}
@@ -226,34 +214,6 @@ const Brands: React.FC = () => {
             </Dialog>
 
             {}
-            <Dialog open={isDeleteConfirmOpen} onOpenChange={setIsDeleteConfirmOpen}>
-                <DialogContent className="sm:max-w-md dark:bg-gray-900">
-                    <DialogHeader>
-                        <DialogTitle className="text-xl font-bold text-red-600 dark:text-red-400">Confirmar Eliminación</DialogTitle>
-                    </DialogHeader>
-                    <p className="text-gray-700 dark:text-gray-300 py-4">
-                        ¿Estás seguro de que deseas eliminar la marca **{brandToDeleteName}**? Esta acción es irreversible y podría fallar si la marca está asociada a un producto.
-                    </p>
-                    <DialogFooter className="flex justify-between">
-                        <Button 
-                            variant="outline"
-                            onClick={() => setIsDeleteConfirmOpen(false)}
-                            disabled={deleteMutation.isPending}
-                        >
-                            Cancelar
-                        </Button>
-                        <Button
-                            onClick={handleDeleteExecute}
-                            variant="destructive"
-                            className="bg-red-600 hover:bg-red-700"
-                            disabled={deleteMutation.isPending}
-                        >
-                            {deleteMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Trash2 className="w-4 h-4 mr-2" />}
-                            <span>{deleteMutation.isPending ? 'Eliminando...' : 'Eliminar'}</span>
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
         </div>
     );
 };

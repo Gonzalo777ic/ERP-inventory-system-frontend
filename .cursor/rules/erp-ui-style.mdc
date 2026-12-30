@@ -1,0 +1,31 @@
+---
+description: Composición visual del ERP. El color solo vive en tokens, no en las pantallas
+globs: "**/*.{tsx,css}"
+alwaysApply: false
+---
+
+# Estilo del ERP
+
+Replica la composición actual. El color no se elige en el componente: solo en variables HSL de `client/global.css` (`:root` y `.dark`). En TSX se usan roles (`bg-primary`, `text-muted-foreground`, `bg-card`, `border-border`) o un rol de estado nuevo definido ahí.
+
+## Escala
+
+- Fuente: Inter 400, 600, 700, 800.
+- Radio base `--radius: 0.5rem`. Panel `rounded-lg`. Diálogo `rounded-xl`. Pastilla de marca `h-9 w-9 rounded-lg`.
+- Shell: `h-screen overflow-hidden`. Columna lateral `280px` desde `lg`; bajo `lg` queda oculta. Cabecera `h-16` con borde inferior y `backdrop-blur`. Solo `<main>` hace scroll (`p-4 md:p-6`).
+- Página: `p-6 space-y-6`. Título `text-3xl font-bold`. Sección en card: título `text-2xl font-bold` con icono Lucide `h-6 w-6`.
+- Huecos: `gap-3` icono y texto, `gap-4` acciones de barra, `space-y-2` ítems del menú (`text-sm`).
+- Iconos: `h-4 w-4` en tabla y búsqueda, `h-5 w-5` en navegación y botón, `h-6 w-6` en título de sección.
+
+## Piezas
+
+- Barra: título a la izquierda; a la derecha búsqueda (`max-w-xs`, icono `absolute left-3`, input `pl-9`), acción secundaria `outline` y acción primaria con icono más texto y `shadow-md`.
+- Panel de datos: superficie `bg-card`, `rounded-lg shadow-xl overflow-hidden`. Cabecera de tabla en superficie muted. Fila con `transition-colors duration-150`. Identificador `font-medium`. Importe `font-bold text-right`. Acciones de fila: botón `ghost` de icono.
+- Estado: `Badge` sin borde, variante semántica (`success`, `warning`, `danger`, `info`, `neutral`). Si falta la variante, se agrega el token; no se pinta `bg-emerald-600` ni `bg-blue-600` en la página.
+- Carga: fila centrada, `Loader2` `h-8 w-8 animate-spin` y texto `ml-3`. Vacío: `text-center py-10 text-muted-foreground`.
+- Confirmación: overlay a pantalla completa con `backdrop-blur-sm`, panel `max-w-sm w-full p-6 shadow-2xl`, cabecera con `border-b`, acciones alineadas al final. Para dar de baja se usa el rol `destructive`.
+- Login: desde `lg`, dos mitades. Hero con título `text-5xl font-bold` y subtítulo `text-lg` al 80 % de opacidad. Tarjeta `max-w-md`, contenido `p-8`, título `text-3xl`.
+- Componentes de `client/components/ui` (Button, Table, Card, Input, Dialog, Badge, SearchableDropdown) antes que un `div` modal propio.
+- Listas de maestros en formularios (marca, categoría, proveedor, cliente, UoM, almacén, vendedor): usar `SearchableDropdown` de `client/components/ui/searchable-dropdown.tsx`. Prohibido `<select>` nativo cuando hay búsqueda o más de unos pocos ítems. Trigger `outline` `h-10`, panel Popover+Command con tokens (`border-border`, `bg-popover`), check `text-primary`, vacío `text-muted-foreground`.
+- Movimiento solo de color en 150 ms, más el spinner. Sin animación decorativa.
+- Cada superficie nueva tiene par en modo oscuro mediante el mismo token, no mediante una clase `dark:bg-gray-800` suelta.

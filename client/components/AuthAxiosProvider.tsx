@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
+import type { InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '../store/auth';
+import { COMPANY_HEADER, useActiveCompanyStore } from '../store/activeCompany';
 import { http } from '../api/http'; 
 import { httpStore } from '../api/httpStore';
 import { httpAuth } from '../api/httpAuth';
@@ -14,7 +16,6 @@ const AuthAxiosProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     const isAuthenticated = useAuthStore(state => state.isAuthenticated);
     
     useEffect(() => {
-        console.log("[AXIOS] Configurando Interceptor. Token actual:", token ? "Presente" : "Ausente");
 
 
         http.interceptors.request.clear();
@@ -23,16 +24,19 @@ const AuthAxiosProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
         if (isAuthenticated && token) {
             
-            const requestInterceptor = (config: any) => {
+            const requestInterceptor = (config: InternalAxiosRequestConfig) => {
 
                 if (!config.headers.Authorization) {
                     config.headers.Authorization = `Bearer ${token}`;
-                    console.log(`[AXIOS]  Adjuntando Token JWT a: ${config.url}`);
+                }
+                const companyId = useActiveCompanyStore.getState().companyId;
+                if (companyId != null && !config.headers[COMPANY_HEADER]) {
+                    config.headers[COMPANY_HEADER] = String(companyId);
                 }
                 return config;
             };
 
-            const errorInterceptor = (error: any) => {
+            const errorInterceptor = (error: unknown) => {
 
                 return Promise.reject(error);
             };
@@ -47,7 +51,6 @@ const AuthAxiosProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                 http.interceptors.request.eject(interceptorIdHttp);
                 httpStore.interceptors.request.eject(interceptorIdHttpStore);
                 httpAuth.interceptors.request.eject(interceptorIdHttpAuth);
-                console.log("[AXIOS]  Interceptores removidos.");
             };
         }
         

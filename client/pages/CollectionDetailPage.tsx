@@ -15,6 +15,7 @@ import {
 
 import { AccountsReceivableService } from "@/api/services/accountsReceivableService";
 import { AccountsReceivable, Installment } from "@/types/store";
+import { CancelCollectionButton } from "@/components/collections/CancelCollectionButton";
 import { PaymentRegistrationForm } from "@/components/forms/PaymentRegistrationForm";
 
 import { Button } from "@/components/ui/button";
@@ -204,7 +205,7 @@ const CollectionDetailPage: React.FC = () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {ar.installments.map((inst: any) => {
+                  {ar.installments.map((inst) => {
                     const paidPenalty = inst.paidPenalty || 0;
                     const pendingPenalty = inst.penaltyAmount || 0;
                     const totalPenaltyHistory = paidPenalty + pendingPenalty;
@@ -319,6 +320,7 @@ const CollectionDetailPage: React.FC = () => {
                       <TableHead>Ref.</TableHead>
                       <TableHead className="text-right">Monto Pagado</TableHead>
                       <TableHead className="text-center">Estado</TableHead>
+                      <TableHead className="text-right">Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -335,6 +337,9 @@ const CollectionDetailPage: React.FC = () => {
                             <Badge variant="outline" className="border-red-200 text-red-500">ANULADO</Badge> : 
                             <Badge variant="outline" className="border-green-200 text-green-600 bg-green-50">EXITOSO</Badge>
                           }
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {!isCancelled && col.status !== "CANCELLED" ? <CancelCollectionButton collectionId={col.id} /> : null}
                         </TableCell>
                       </TableRow>
                     ))}

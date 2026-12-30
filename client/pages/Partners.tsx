@@ -1,8 +1,7 @@
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
-  Building2,
   Contact,
   Loader2,
   Pencil,
@@ -11,8 +10,10 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
-import { PartnerService } from "../api/services/partnerService";
+import { toast } from "@/hooks/use-toast";
+import { readCommercialError } from "../api/services/commercialApi";
+import { PartnerService, partnerQueryKeys } from "../api/services/partnerService";
+import { CommercialErrorState } from "../components/commercial/CommercialErrorState";
 import PartnerForm from "../components/forms/PartnerForm";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -35,10 +36,17 @@ import {
   PARTNER_DOCUMENT_TYPE_LABELS,
   PARTNER_TYPE_BADGE_VARIANT,
   PARTNER_TYPE_LABELS,
+  partnerPrimaryAddress,
   type PartnerResponse,
 } from "../types/partner";
 
 const SEARCH_DEBOUNCE_MS = 0;
+
+function partnerSubtitle(partner: PartnerResponse): string {
+  return [partner.tradeName, partnerPrimaryAddress(partner)?.line]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export default function Partners() {
   const queryClient = useQueryClient();
@@ -54,8 +62,10 @@ export default function Partners() {
     isLoading,
     isError,
     error,
+    refetch,
+    isFetching,
   } = useQuery({
-    queryKey: ["partners"],
+    queryKey: partnerQueryKeys.list(),
     queryFn: () => PartnerService.list(),
   });
 
@@ -63,17 +73,14 @@ export default function Partners() {
     mutationFn: (id: number) => PartnerService.retire(id),
     onSuccess: (_data, id) => {
       const name =
-        partnerToRetire?.displayName ??
-        partners.find((p) => p.id === id)?.displayName ??
+        partnerToRetire?.name ??
+        partners.find((p) => p.id === id)?.name ??
         "Partner";
       toast.success(`«${name}» dado de baja. El histórico se conserva.`);
-      queryClient.invalidateQueries({ queryKey: ["partners"] });
+      queryClient.invalidateQueries({ queryKey: partnerQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: ["sales-clients"] });
+      queryClient.invalidateQueries({ queryKey: ["clients-reference"] });
       setPartnerToRetire(null);
-    },
-    onError: (err: unknown) => {
-      const message =
-        err instanceof Error ? err.message : "No se pudo dar de baja.";
-      toast.error(message);
     },
   });
 
@@ -82,12 +89,13 @@ export default function Partners() {
     if (!q) return partners;
     return partners.filter((partner) => {
       const haystack = [
-        partner.displayName,
+        partner.name,
         partner.documentNumber,
         partner.email,
         partner.phone,
-        partner.primaryAddress,
-        ...partner.types.map((t) => PARTNER_TYPE_LABELS[t]),
+        partner.tradeName,
+        partnerPrimaryAddress(partner)?.line,
+        PARTNER_TYPE_LABELS[partner.partnerType],
       ]
         .filter(Boolean)
         .join(" ")
@@ -121,9 +129,6 @@ export default function Partners() {
           </div>
           <p className="text-sm text-muted-foreground">
             Contactos comerciales: clientes, proveedores, empleados y contactos.
-            {PartnerService.isMockMode()
-              ? " (fixtures locales — sin API)."
-              : ""}
           </p>
         </div>
 
@@ -153,11 +158,12 @@ export default function Partners() {
             <span className="ml-3">Cargando partners…</span>
           </div>
         ) : isError ? (
-          <p className="text-center py-10 text-destructive">
-            {error instanceof Error
-              ? error.message
-              : "Error al cargar partners."}
-          </p>
+          <CommercialErrorState
+            error={error}
+            fallback="Error al cargar partners."
+            retrying={isFetching}
+            onRetry={() => void refetch()}
+          />
         ) : filteredPartners.length === 0 ? (
           <p className="text-center py-10 text-muted-foreground">
             {partners.length === 0
@@ -169,7 +175,7 @@ export default function Partners() {
             <TableHeader>
               <TableRow className="bg-muted/60 hover:bg-muted/60">
                 <TableHead>Nombre</TableHead>
-                <TableHead>Tipos</TableHead>
+                <TableHead>Tipo</TableHead>
                 <TableHead>Documento</TableHead>
                 <TableHead>Contacto</TableHead>
                 <TableHead className="w-[100px] text-center">Acciones</TableHead>
@@ -184,34 +190,22 @@ export default function Partners() {
                   <TableCell>
                     <div className="flex items-start gap-3">
                       <span className="mt-0.5 inline-flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                        {partner.isCompany ? (
-                          <Building2 className="h-4 w-4" />
-                        ) : (
-                          <UserRound className="h-4 w-4" />
-                        )}
+                        <UserRound className="h-4 w-4" />
                       </span>
                       <div className="space-y-0.5">
-                        <p className="font-medium">{partner.displayName}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {partner.isCompany ? "Empresa" : "Persona"}
-                          {partner.primaryAddress
-                            ? ` · ${partner.primaryAddress}`
-                            : ""}
-                        </p>
+                        <p className="font-medium">{partner.name}</p>
+                        {partnerSubtitle(partner) ? (
+                          <p className="text-xs text-muted-foreground">
+                            {partnerSubtitle(partner)}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                   </TableCell>
                   <TableCell>
-                    <div className="flex flex-wrap gap-2">
-                      {partner.types.map((type) => (
-                        <Badge
-                          key={type}
-                          variant={PARTNER_TYPE_BADGE_VARIANT[type]}
-                        >
-                          {PARTNER_TYPE_LABELS[type]}
-                        </Badge>
-                      ))}
-                    </div>
+                    <Badge variant={PARTNER_TYPE_BADGE_VARIANT[partner.partnerType]}>
+                      {PARTNER_TYPE_LABELS[partner.partnerType]}
+                    </Badge>
                   </TableCell>
                   <TableCell>
                     {partner.documentType && partner.documentNumber ? (
@@ -239,6 +233,7 @@ export default function Partners() {
                         variant="ghost"
                         size="icon"
                         title="Editar"
+                        aria-label="Editar"
                         onClick={() => openEdit(partner)}
                       >
                         <Pencil className="h-4 w-4" />
@@ -247,8 +242,12 @@ export default function Partners() {
                         variant="ghost"
                         size="icon"
                         title="Dar de baja"
+                        aria-label="Dar de baja"
                         className="text-destructive hover:text-destructive"
-                        onClick={() => setPartnerToRetire(partner)}
+                        onClick={() => {
+                          retireMutation.reset();
+                          setPartnerToRetire(partner);
+                        }}
                         disabled={retireMutation.isPending}
                       >
                         <Archive className="h-4 w-4" />
@@ -303,11 +302,16 @@ export default function Partners() {
             <p className="text-sm text-foreground">
               ¿Confirmas la baja de{" "}
               <span className="font-medium">
-                {partnerToRetire.displayName}
+                {partnerToRetire.name}
               </span>
               ? Deja de aparecer en listados vigentes y el histórico se
               conserva.
             </p>
+            {retireMutation.isError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {readCommercialError(retireMutation.error, "No se pudo dar de baja.")}
+              </p>
+            ) : null}
             <div className="flex justify-end gap-3">
               <Button
                 variant="outline"
@@ -326,7 +330,11 @@ export default function Partners() {
                 ) : (
                   <Archive className="h-4 w-4" />
                 )}
-                {retireMutation.isPending ? "Dando de baja…" : "Dar de baja"}
+                {retireMutation.isPending
+                  ? "Dando de baja…"
+                  : retireMutation.isError
+                    ? "Reintentar"
+                    : "Dar de baja"}
               </Button>
             </div>
           </div>

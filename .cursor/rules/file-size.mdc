@@ -1,0 +1,12 @@
+---
+description: Límite de tamaño por archivo de código
+alwaysApply: true
+---
+
+# Tamaño de archivo
+
+- Un archivo de código llega como máximo a **559 líneas**. 600 es el tope duro: no lo cruces.
+- Si el cambio siguiente pasaría de 559, parte el archivo antes de editar.
+- Cuenta `.java`, `.ts`, `.tsx`, `.css` y `.mdc`. Excluye generados, `target/`, `node_modules/` y lockfiles.
+- Parte por responsabilidad: un agregado, un caso de uso, una sección de página o un grupo de endpoints. No partes a la mitad de una clase solo por el número.
+- Al extraer, el archivo original conserva el nombre del concepto principal. El nuevo archivo nombra la parte extraída.

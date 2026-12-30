@@ -1,15 +1,25 @@
+import { auditQueryKeys } from "@/api/services/auditService";
+import { AuditInfo } from "@/components/audit/AuditInfo";
+import { ChangeHistory } from "@/components/audit/ChangeHistory";
+import { FormErrorSummary } from "@/components/FormErrorSummary";
+import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
+import type { ApiFieldError } from "@/lib/apiError";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Search } from "lucide-react";
-import { toast } from "sonner";
-import { InternalUserService } from "@/api/services/internalUserService";
+import { toast } from "@/hooks/use-toast";
+import {
+  PartnerCustomerService,
+  partnerCustomerQueryKeys,
+} from "@/api/services/partnerCustomerService";
+import { partnerQueryKeys } from "@/api/services/partnerService";
+import { CommercialErrorState } from "@/components/commercial/CommercialErrorState";
 import { PurchasingService } from "@/api/services/purchasing";
 import {
   ClientPriceListService,
   ClientSectorService,
   readSalesClientError,
-  SalesClientService,
   type SalesClientWrite,
 } from "@/api/services/salesClientService";
 import {
@@ -31,10 +41,10 @@ import {
 } from "@/components/ui/select";
 import {
   ClientFormFields,
-  emptyClientForm,
-  isNaturalPerson,
+  clientFormErrors, emptyClientForm,
   type ClientFormState,
 } from "./ClientFormFields";
+import { useSalesSellers } from "./SalesUi";
 
 export default function ClientFormPage() {
   const { id } = useParams();
@@ -48,14 +58,17 @@ export default function ClientFormPage() {
   const [number, setNumber] = useState("");
   const [form, setForm] = useState<ClientFormState>(emptyClientForm());
   const [registryNote, setRegistryNote] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [errors, setErrors] = useState<ApiFieldError[]>([]);
+  const { release } = useUnsavedChanges(touched || (!isEditing && (step === "profile" || Boolean(number.trim()))));
 
   const referenceQuery = useQuery({
     queryKey: ["purchasing-catalog"],
     queryFn: PurchasingService.reference,
   });
   const termsQuery = useQuery({
-    queryKey: ["purchase-terms"],
-    queryFn: PurchasingService.paymentTerms,
+    queryKey: partnerCustomerQueryKeys.paymentTerms(),
+    queryFn: PartnerCustomerService.paymentTerms,
   });
   const sectorsQuery = useQuery({
     queryKey: ["client-sectors"],
@@ -71,56 +84,53 @@ export default function ClientFormPage() {
     queryKey: ["client-price-lists"],
     queryFn: ClientPriceListService.list,
   });
-  const orderTypesQuery = useQuery({
-    queryKey: ["client-order-types"],
-    queryFn: SalesClientService.orderTypes,
+  const catalogQuery = useQuery({
+    queryKey: partnerCustomerQueryKeys.catalog(),
+    queryFn: PartnerCustomerService.catalog,
   });
-  const commerceQuery = useQuery({
-    queryKey: ["client-commerce-methods"],
-    queryFn: SalesClientService.commerceMethods,
-  });
-  const sellersQuery = useQuery({
-    queryKey: ["sellers-reference"],
-    queryFn: InternalUserService.getSellers,
-  });
+  const { access: accessQuery, sellers: sellersQuery } = useSalesSellers();
   const existingQuery = useQuery({
-    queryKey: ["sales-client", editingId],
-    queryFn: () => SalesClientService.get(editingId as number),
+    queryKey: partnerCustomerQueryKeys.detail(editingId ?? 0),
+    queryFn: () => PartnerCustomerService.get(editingId as number),
     enabled: isEditing,
   });
+  const documentKinds = catalogQuery.data?.documentKinds ?? [];
 
   useEffect(() => {
     if (!existingQuery.data) return;
     const client = existingQuery.data;
+    const defaults = emptyClientForm();
+    const text = (value: string | number | null, fallback = "") => (value == null ? fallback : String(value));
     setForm({
-      countryCode: client.countryCode,
-      documentKind: client.documentKind,
-      documentNumber: client.documentNumber,
+      countryCode: text(client.countryCode, defaults.countryCode),
+      documentKind: text(client.documentKind),
+      documentNumber: text(client.documentNumber),
       legalName: client.legalName,
-      tradeName: client.tradeName ?? "",
-      paternalSurname: client.paternalSurname ?? "",
-      maternalSurname: client.maternalSurname ?? "",
-      salespersonUserId: client.salespersonUserId ? String(client.salespersonUserId) : "",
-      sectorId: String(client.sectorId),
-      subsectorId: String(client.subsectorId),
-      priceListId: String(client.priceListId),
-      orderType: client.orderType,
-      email: client.email ?? "",
-      code: client.code ?? "",
-      currencyCode: client.currencyCode,
-      paymentTermId: String(client.paymentTermId),
-      commerceMethod: client.commerceMethod,
-      streetType: client.streetType,
-      streetName: client.streetName,
-      streetNumber: client.streetNumber,
-      apartment: client.apartment ?? "",
-      district: client.district,
-      observations: client.observations ?? "",
+      tradeName: text(client.tradeName),
+      paternalSurname: text(client.paternalSurname),
+      maternalSurname: text(client.maternalSurname),
+      salespersonUserId: text(client.salespersonUserId),
+      sectorId: text(client.sectorId),
+      subsectorId: text(client.subsectorId),
+      priceListId: text(client.priceListId),
+      orderType: text(client.orderType, defaults.orderType),
+      email: text(client.email),
+      code: text(client.code),
+      currencyCode: text(client.currencyCode, defaults.currencyCode),
+      paymentTermId: text(client.paymentTermId),
+      commerceMethod: text(client.commerceMethod, defaults.commerceMethod),
+      streetType: text(client.streetType),
+      streetName: text(client.streetName),
+      streetNumber: text(client.streetNumber),
+      apartment: text(client.apartment),
+      district: text(client.district),
+      observations: text(client.observations),
     });
     setStep("profile");
   }, [existingQuery.data]);
 
   const setField = <K extends keyof ClientFormState>(key: K, value: ClientFormState[K]) => {
+    setTouched(true);
     setForm((current) => ({ ...current, [key]: value }));
   };
 
@@ -128,7 +138,7 @@ export default function ClientFormPage() {
     setForm({
       ...emptyClientForm(),
       documentKind: kind,
-      documentNumber: number.replace(/\D/g, "") || number.trim(),
+      documentNumber: canLookup ? number.replace(/\D/g, "") || number.trim() : number.trim(),
       ...patch,
     });
     setRegistryNote(note);
@@ -192,7 +202,7 @@ export default function ClientFormPage() {
         paternalSurname: form.paternalSurname.trim() || null,
         maternalSurname: form.maternalSurname.trim() || null,
         salespersonUserId: form.salespersonUserId ? Number(form.salespersonUserId) : null,
-        salespersonName: seller?.name ?? null,
+        salespersonName: seller?.name ?? existingQuery.data?.salespersonName ?? null,
         sectorId: Number(form.sectorId),
         subsectorId: Number(form.subsectorId),
         priceListId: Number(form.priceListId),
@@ -210,37 +220,43 @@ export default function ClientFormPage() {
         observations: form.observations.trim() || null,
       };
       if (isEditing && editingId != null) {
-        return SalesClientService.update(editingId, payload);
+        return PartnerCustomerService.update(editingId, payload);
       }
-      return SalesClientService.create(payload);
+      return PartnerCustomerService.create(payload);
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: partnerQueryKeys.all });
       queryClient.invalidateQueries({ queryKey: ["sales-clients"] });
+      queryClient.invalidateQueries({ queryKey: ["clients-reference"] });
+      queryClient.invalidateQueries({ queryKey: auditQueryKeys.all });
       toast.success(isEditing ? "Cliente actualizado." : "Cliente grabado.");
+      release();
       navigate("/sales/clients");
     },
     onError: (error: unknown) =>
       toast.error(readSalesClientError(error, "No se pudo grabar el cliente.")),
   });
 
-  const surnamesEnabled = isNaturalPerson(form.documentKind);
-  const canSave =
-    form.countryCode &&
-    form.documentKind &&
-    form.documentNumber &&
-    form.legalName &&
-    form.salespersonUserId &&
-    form.sectorId &&
-    form.subsectorId &&
-    form.priceListId &&
-    form.orderType &&
-    form.currencyCode &&
-    form.paymentTermId &&
-    form.commerceMethod &&
-    form.streetType &&
-    form.streetName &&
-    form.streetNumber &&
-    form.district;
+  const surnamesEnabled = documentKinds.some(
+    (option) => option.code === form.documentKind && option.naturalPerson,
+  );
+  const failed = [
+    existingQuery,
+    catalogQuery,
+    referenceQuery,
+    termsQuery,
+    sectorsQuery,
+    subsectorsQuery,
+    priceListsQuery,
+    accessQuery,
+    sellersQuery,
+  ].find((query) => query.isError);
+  const submit = () => {
+    const validTerm = (termsQuery.data ?? []).some((term) => String(term.id) === form.paymentTermId);
+    const next = clientFormErrors(form, validTerm);
+    setErrors(next);
+    if (next.length === 0) save.mutate();
+  };
 
   if (isEditing && existingQuery.isLoading) {
     return (
@@ -265,7 +281,18 @@ export default function ClientFormPage() {
         </Button>
       </div>
 
-      {step === "document" && !isEditing ? (
+      {isEditing ? <AuditInfo info={existingQuery.data} /> : null}
+
+      {failed ? (
+        <div className="rounded-lg bg-card shadow">
+          <CommercialErrorState
+            error={failed.error}
+            fallback="Error al cargar los datos del cliente."
+            retrying={failed.isFetching}
+            onRetry={() => void failed.refetch()}
+          />
+        </div>
+      ) : step === "document" && !isEditing ? (
         <div className="max-w-xl space-y-4 rounded-lg bg-card p-6 shadow">
           <div className="space-y-2">
             <Label>Tipo de documento</Label>
@@ -274,7 +301,7 @@ export default function ClientFormPage() {
                 <SelectValue placeholder="RUC o DNI" />
               </SelectTrigger>
               <SelectContent>
-                {(referenceQuery.data?.documentKinds ?? []).map((option) => (
+                {documentKinds.map((option) => (
                   <SelectItem key={option.code} value={option.code}>
                     {option.label}
                   </SelectItem>
@@ -312,14 +339,15 @@ export default function ClientFormPage() {
           </div>
         </div>
       ) : (
-        <div className="space-y-6 rounded-lg bg-card p-6 shadow">
+        <div className="space-y-6 rounded-lg bg-card p-6 shadow" data-form-root>
+          <FormErrorSummary errors={errors} submitError={save.error} fallback="No se pudo grabar el cliente." />
           {registryNote && (
             <p className="text-sm text-muted-foreground">SUNAT: {registryNote}</p>
           )}
           <ClientFormFields
             form={form}
             onChange={setField}
-            documentKinds={referenceQuery.data?.documentKinds ?? []}
+            documentKinds={documentKinds}
             countries={referenceQuery.data?.countries ?? []}
             streetTypes={referenceQuery.data?.streetTypes ?? []}
             currencies={referenceQuery.data?.currencies ?? []}
@@ -327,17 +355,21 @@ export default function ClientFormPage() {
             sectors={sectorsQuery.data ?? []}
             subsectors={subsectorsQuery.data ?? []}
             priceLists={priceListsQuery.data ?? []}
-            orderTypes={orderTypesQuery.data ?? []}
-            commerceMethods={commerceQuery.data ?? []}
+            orderTypes={catalogQuery.data?.orderTypes ?? []}
+            commerceMethods={catalogQuery.data?.commerceMethods ?? []}
             sellers={sellersQuery.data ?? []}
             surnamesEnabled={surnamesEnabled}
           />
-          <Button disabled={!canSave || save.isPending} onClick={() => save.mutate()}>
+          <Button disabled={save.isPending} onClick={submit}>
             {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Grabar datos del cliente
           </Button>
         </div>
       )}
+
+      {isEditing && existingQuery.data ? (
+        <ChangeHistory source="commercial" entityType="CUSTOMER" entityId={existingQuery.data.id} />
+      ) : null}
     </div>
   );
 }

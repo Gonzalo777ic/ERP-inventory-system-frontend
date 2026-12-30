@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Eye, FileCheck, FileText, Loader2, Plus, Search, Truck } from "lucide-react";
-import toast from "react-hot-toast";
+import { Ban, ClipboardCheck, Eye, FileCheck, FileText, Loader2, Plus, Search, Truck } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
 import {
   DispatchGuideService,
   dispatchErrorMessage,
@@ -28,6 +28,8 @@ import {
 } from "@/components/ui/table";
 import type { CreateDispatchGuidePayload, DispatchGuide, DispatchGuideQuery } from "@/types/dispatch";
 import { DeliveryAssignDialog } from "./dispatch/DeliveryAssignDialog";
+import { DeliveryProofDialog } from "./dispatch/DeliveryProofDialog";
+import { DeliveryOutcomeBadge } from "./dispatch/DeliveryProofHistory";
 import { DispatchConfirmOverlay } from "./dispatch/DispatchConfirmOverlay";
 import { ShippingGuideDetailDialog } from "./dispatch/ShippingGuideDetailDialog";
 import { ShippingGuideFormDialog } from "./dispatch/ShippingGuideFormDialog";
@@ -58,6 +60,7 @@ export default function ShippingGuides() {
   const [pendingIssue, setPendingIssue] = useState<DispatchGuide | null>(null);
   const [pendingVoid, setPendingVoid] = useState<DispatchGuide | null>(null);
   const [pendingAssign, setPendingAssign] = useState<DispatchGuide | null>(null);
+  const [proofGuide, setProofGuide] = useState<DispatchGuide | null>(null);
 
   const listQuery: DispatchGuideQuery = {
     status: status === ALL_STATUSES ? undefined : status,
@@ -246,9 +249,12 @@ export default function ShippingGuides() {
                   <TableCell>{guide.transferReasonLabel}</TableCell>
                   <TableCell className="text-muted-foreground">{referenceLabel(guide)}</TableCell>
                   <TableCell>
-                    <Badge variant={badgeVariant(ASSIGNMENT_BADGE, guide.assignmentStatus)} className="border-0">
-                      {assigneeLabel(guide)}
-                    </Badge>
+                    <div className="flex flex-wrap gap-1">
+                      <Badge variant={badgeVariant(ASSIGNMENT_BADGE, guide.assignmentStatus)} className="border-0">
+                        {assigneeLabel(guide)}
+                      </Badge>
+                      <DeliveryOutcomeBadge guide={guide} />
+                    </div>
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
@@ -263,6 +269,17 @@ export default function ShippingGuides() {
                       {guide.canAssignDelivery ? (
                         <Button variant="ghost" size="icon" title="Asignar delivery" onClick={() => setPendingAssign(guide)}>
                           <Truck className="h-4 w-4" />
+                        </Button>
+                      ) : null}
+                      {guide.canRecordDeliveryProof ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title="Registrar constancia de entrega"
+                          aria-label={`Registrar constancia de entrega de ${documentLabel(guide)}`}
+                          onClick={() => setProofGuide(guide)}
+                        >
+                          <ClipboardCheck className="h-4 w-4" />
                         </Button>
                       ) : null}
                       {guide.canVoid ? (
@@ -307,6 +324,7 @@ export default function ShippingGuides() {
         onClose={() => setPendingAssign(null)}
         onAssign={(guideId, payload) => assignDelivery.mutate({ id: guideId, payload })}
       />
+      <DeliveryProofDialog guide={proofGuide} onClose={() => setProofGuide(null)} />
       {pendingIssue ? (
         <DispatchConfirmOverlay
           key={pendingIssue.id}

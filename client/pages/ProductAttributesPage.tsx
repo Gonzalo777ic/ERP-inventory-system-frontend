@@ -1,3 +1,4 @@
+import { readApiError } from "@/lib/apiError";
 import React, { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -14,7 +15,7 @@ import {
   Search,
   AlertTriangle,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 
 import {
   getAttributeValuesByProduct,
@@ -92,8 +93,8 @@ const ProductAttributesPage: React.FC = () => {
       toast.success("Atributo añadido");
       handleCloseModal();
     },
-    onError: (err: any) =>
-      toast.error(err.response?.data?.message || "Error al añadir"),
+    onError: (err) =>
+      toast.error(readApiError(err, "Error al añadir")),
   });
 
   const updateMutation = useMutation({
@@ -108,8 +109,8 @@ const ProductAttributesPage: React.FC = () => {
       toast.success("Actualizado correctamente");
       handleCloseModal();
     },
-    onError: (err: any) =>
-      toast.error(err.response?.data?.message || "Error al actualizar"),
+    onError: (err) =>
+      toast.error(readApiError(err, "Error al actualizar")),
   });
 
   const deleteMutation = useMutation({
@@ -119,11 +120,11 @@ const ProductAttributesPage: React.FC = () => {
       queryClient.invalidateQueries({
         queryKey: ["product-attribute-values", productId],
       });
-      toast.success("Eliminado correctamente");
+      toast.success("Atributo dado de baja");
       setIsDeleteOpen(false);
       setDeletingValue(null);
     },
-    onError: () => toast.error("Error al eliminar"),
+    onError: () => toast.error("No se pudo dar de baja el atributo"),
   });
 
   const handleCloseModal = () => {
@@ -296,7 +297,9 @@ const ProductAttributesPage: React.FC = () => {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
+                          className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                          aria-label="Dar de baja"
+                          title="Dar de baja"
                           onClick={() => confirmDelete(val)}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -415,14 +418,14 @@ const ProductAttributesPage: React.FC = () => {
           <DialogHeader>
             <DialogTitle className="flex items-center text-red-600">
               <AlertTriangle className="mr-2 h-5 w-5" />
-              Confirmar Eliminación
+              Dar de baja el atributo
             </DialogTitle>
           </DialogHeader>
 
           <div className="py-4 text-gray-700 dark:text-gray-300">
             <p>
-              ¿Estás seguro de que deseas desvincular este atributo del
-              producto?
+              El atributo dejará de mostrarse en el producto. El histórico se
+              conserva.
             </p>
             {deletingValue && (
               <div className="mt-3 p-3 bg-red-50 dark:bg-red-900/20 rounded-md border border-red-100 dark:border-red-900">
@@ -444,7 +447,6 @@ const ProductAttributesPage: React.FC = () => {
                 deletingValue &&
                 deleteMutation.mutate(deletingValue.attributeId)
               }
-              className="bg-red-600 hover:bg-red-700"
               disabled={deleteMutation.isPending}
             >
               {deleteMutation.isPending ? (
@@ -452,7 +454,7 @@ const ProductAttributesPage: React.FC = () => {
               ) : (
                 <Trash2 className="w-4 h-4 mr-2" />
               )}
-              Eliminar Definitivamente
+              Dar de baja
             </Button>
           </DialogFooter>
         </DialogContent>

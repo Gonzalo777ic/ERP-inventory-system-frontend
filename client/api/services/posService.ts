@@ -1,162 +1,136 @@
-import {
-  clonePosCatalog,
-  clonePosPaymentMethods,
-  POS_CURRENCY,
-  POS_TAX_LABEL,
-  POS_TAX_RATE,
-} from "../../data/posFixtures";
+import { idempotentConfig } from "@/lib/idempotency";
+import { storeApiBase } from "../apiBases";
+import { http } from "../http";
+import { httpStore } from "../httpStore";
+import type { TreasuryPaymentMethod } from "../../types/cash/session";
 import type {
-  ConfirmPosTicketPayload,
-  PosCatalogProduct,
-  PosPaymentMethodOption,
-  PosTicketLine,
+  PosCatalogPage,
+  PosConfigCreateRequest,
+  PosConfigResponse,
+  PosConfigUpdateRequest,
+  PosPageResponse,
+  PosPricedProduct,
+  PosPriceListOption,
+  PosReturnCreateRequest,
+  PosReturnResponse,
+  PosTaxRate,
+  PosTicketAddLineRequest,
+  PosTicketAddPaymentRequest,
+  PosTicketCheckoutRequest,
+  PosTicketOpenRequest,
+  PosTicketPreviewRequest,
   PosTicketResponse,
-  PosTicketTotals,
-  PreviewPosTicketPayload,
+  PosTicketStatus,
+  PosTicketVoidRequest,
 } from "../../types/pos/ticket";
+import { CashSessionService, NEWEST_FIRST, fetchAllPages, unwrap } from "./cashSessionService";
 
-const MOCK_LATENCY_MS = 140;
+const posUrl = (suffix: string) => `${storeApiBase()}/pos${suffix}`;
+const ticketsUrl = (suffix = "") => posUrl(`/tickets${suffix}`);
+const configsUrl = (suffix = "") => posUrl(`/configs${suffix}`);
+const returnsUrl = (suffix = "") => posUrl(`/returns${suffix}`);
 
-let nextTicketId = 5001;
-const paidTickets: PosTicketResponse[] = [];
+const CATALOG_PRODUCTS_PATH = "/catalog/products";
+const CATALOG_PAGE_SIZE = 12;
+const LIST_PAGE_SIZE = 20;
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function parseMoney(value: string): number {
-  const n = Number.parseFloat(value);
-  if (!Number.isFinite(n) || n < 0) {
-    throw new Error(`Monto inválido: ${value}`);
-  }
-  return n;
-}
-
-function formatMoney(value: number): string {
-  return value.toFixed(2);
-}
-
-function buildLines(payload: PreviewPosTicketPayload): PosTicketLine[] {
-  const catalog = clonePosCatalog();
-  const lines: PosTicketLine[] = [];
-
-  for (const input of payload.lines) {
-    if (input.quantity <= 0) continue;
-    const product = catalog.find((p) => p.id === input.productId);
-    if (!product) {
-      throw new Error(`Producto POS ${input.productId} no encontrado.`);
-    }
-    const unit = parseMoney(product.unitPrice);
-    const lineTotal = formatMoney(unit * input.quantity);
-    lines.push({
-      productId: product.id,
-      sku: product.sku,
-      name: product.name,
-      quantity: input.quantity,
-      unitPrice: product.unitPrice,
-      lineTotal,
-    });
-  }
-
-  return lines;
-}
-
-function buildTotals(lines: PosTicketLine[]): PosTicketTotals {
-  const subtotal = lines.reduce((acc, line) => acc + parseMoney(line.lineTotal), 0);
-  const taxRate = parseMoney(POS_TAX_RATE);
-  const taxAmount = subtotal * taxRate;
-  const total = subtotal + taxAmount;
-
-  return {
-    currency: POS_CURRENCY,
-    subtotal: formatMoney(subtotal),
-    taxAmount: formatMoney(taxAmount),
-    total: formatMoney(total),
-    taxRateLabel: POS_TAX_LABEL,
-  };
-}
-
-/**
- * POS local: catálogo fixture + totales en el mock (sin Feign / inventory).
- */
 export const PosService = {
-  isMockMode(): boolean {
-    return true;
+  listCatalog: (search: string, page: number): Promise<PosCatalogPage> =>
+    unwrap(
+      http.get<PosCatalogPage>(CATALOG_PRODUCTS_PATH, {
+        params: { search, page, size: CATALOG_PAGE_SIZE },
+      }),
+    ),
+
+  listPrices: (posConfigId: number, productIds: number[]): Promise<PosPricedProduct[]> =>
+    unwrap(
+      httpStore.get<PosPricedProduct[]>(ticketsUrl("/prices"), {
+        params: { posConfigId, productIds: productIds.join(",") },
+      }),
+    ),
+
+  listPaymentMethods: (): Promise<TreasuryPaymentMethod[]> =>
+    CashSessionService.listPaymentMethods(),
+
+  listTaxRates: (): Promise<PosTaxRate[]> =>
+    unwrap(httpStore.get<PosTaxRate[]>(`${storeApiBase()}/store/tax-rates`)),
+
+  listPriceLists: (): Promise<PosPriceListOption[]> =>
+    unwrap(httpStore.get<PosPriceListOption[]>(`${storeApiBase()}/partners/price-lists`)),
+
+  listConfigs: (): Promise<PosConfigResponse[]> => fetchAllPages<PosConfigResponse>(configsUrl()),
+
+  getConfig: (id: number): Promise<PosConfigResponse> =>
+    unwrap(httpStore.get<PosConfigResponse>(configsUrl(`/${id}`))),
+
+  createConfig: (payload: PosConfigCreateRequest): Promise<PosConfigResponse> =>
+    unwrap(httpStore.post<PosConfigResponse>(configsUrl(), payload)),
+
+  updateConfig: (id: number, payload: PosConfigUpdateRequest): Promise<PosConfigResponse> =>
+    unwrap(httpStore.put<PosConfigResponse>(configsUrl(`/${id}`), payload)),
+
+  retireConfig: async (id: number): Promise<void> => {
+    await unwrap(httpStore.post<void>(configsUrl(`/${id}/retire`)));
   },
 
-  listCatalog: async (): Promise<PosCatalogProduct[]> => {
-    await delay(MOCK_LATENCY_MS);
-    return clonePosCatalog();
-  },
+  listTickets: (
+    posConfigId: number,
+    page: number,
+    status?: PosTicketStatus,
+  ): Promise<PosPageResponse<PosTicketResponse>> =>
+    unwrap(
+      httpStore.get<PosPageResponse<PosTicketResponse>>(ticketsUrl(), {
+        params: { posConfigId, status, page, size: LIST_PAGE_SIZE, sort: NEWEST_FIRST },
+      }),
+    ),
 
-  listPaymentMethods: async (): Promise<PosPaymentMethodOption[]> => {
-    await delay(MOCK_LATENCY_MS);
-    return clonePosPaymentMethods();
-  },
+  getTicket: (id: number): Promise<PosTicketResponse> =>
+    unwrap(httpStore.get<PosTicketResponse>(ticketsUrl(`/${id}`))),
 
-  previewTicket: async (
-    payload: PreviewPosTicketPayload,
-  ): Promise<PosTicketResponse> => {
-    await delay(MOCK_LATENCY_MS);
-    const lines = buildLines(payload);
-    return {
-      id: 0,
-      status: "DRAFT",
-      lines,
-      totals: buildTotals(lines),
-      payments: [],
-      createdAt: new Date().toISOString(),
-    };
-  },
+  previewTicket: (payload: PosTicketPreviewRequest): Promise<PosTicketResponse> =>
+    unwrap(httpStore.post<PosTicketResponse>(ticketsUrl("/preview"), payload)),
 
-  confirmTicket: async (
-    payload: ConfirmPosTicketPayload,
-  ): Promise<PosTicketResponse> => {
-    await delay(MOCK_LATENCY_MS);
-    const lines = buildLines(payload);
-    if (lines.length === 0) {
-      throw new Error("El ticket no tiene líneas.");
-    }
+  checkoutTicket: (payload: PosTicketCheckoutRequest, idempotencyKey?: string): Promise<PosTicketResponse> =>
+    unwrap(httpStore.post<PosTicketResponse>(ticketsUrl("/checkout"), payload, idempotentConfig(idempotencyKey))),
 
-    const totals = buildTotals(lines);
-    const methods = clonePosPaymentMethods();
-    const payments = payload.payments.map((p) => {
-      const method = methods.find((m) => m.id === p.paymentMethodId);
-      if (!method) throw new Error("Método de pago no válido.");
-      return {
-        methodId: method.id,
-        methodName: method.name,
-        amount: formatMoney(parseMoney(p.amount)),
-      };
-    });
+  openTicket: (payload: PosTicketOpenRequest): Promise<PosTicketResponse> =>
+    unwrap(httpStore.post<PosTicketResponse>(ticketsUrl(), payload)),
 
-    const paidSum = payments.reduce((acc, p) => acc + parseMoney(p.amount), 0);
-    const due = parseMoney(totals.total);
-    if (Math.abs(paidSum - due) > 0.009) {
-      throw new Error(
-        `El cobro (${formatMoney(paidSum)}) no cubre el total (${totals.total}).`,
-      );
-    }
+  addTicketLine: (id: number, payload: PosTicketAddLineRequest): Promise<PosTicketResponse> =>
+    unwrap(httpStore.post<PosTicketResponse>(ticketsUrl(`/${id}/lines`), payload)),
 
-    const ticket: PosTicketResponse = {
-      id: nextTicketId++,
-      status: "PAID",
-      lines,
-      totals,
-      payments,
-      createdAt: new Date().toISOString(),
-    };
-    paidTickets.unshift(ticket);
-    return { ...ticket, lines: ticket.lines.map((l) => ({ ...l })), payments: [...ticket.payments], totals: { ...ticket.totals } };
-  },
+  addTicketPayment: (id: number, payload: PosTicketAddPaymentRequest): Promise<PosTicketResponse> =>
+    unwrap(httpStore.post<PosTicketResponse>(ticketsUrl(`/${id}/payments`), payload)),
 
-  listRecentTickets: async (): Promise<PosTicketResponse[]> => {
-    await delay(MOCK_LATENCY_MS);
-    return paidTickets.map((t) => ({
-      ...t,
-      lines: t.lines.map((l) => ({ ...l })),
-      payments: [...t.payments],
-      totals: { ...t.totals },
-    }));
-  },
+  postTicket: (id: number, idempotencyKey?: string): Promise<PosTicketResponse> =>
+    unwrap(httpStore.post<PosTicketResponse>(ticketsUrl(`/${id}/post`), undefined, idempotentConfig(idempotencyKey))),
+
+  voidTicket: (id: number, payload: PosTicketVoidRequest): Promise<PosTicketResponse> =>
+    unwrap(httpStore.post<PosTicketResponse>(ticketsUrl(`/${id}/void`), payload)),
+
+  listReturns: (
+    posConfigId: number,
+    page: number,
+    ticketId?: number,
+  ): Promise<PosPageResponse<PosReturnResponse>> =>
+    unwrap(
+      httpStore.get<PosPageResponse<PosReturnResponse>>(returnsUrl(), {
+        params: { posConfigId, ticketId, page, size: LIST_PAGE_SIZE, sort: NEWEST_FIRST },
+      }),
+    ),
+
+  listReturnsByTicket: (ticketId: number): Promise<PosReturnResponse[]> =>
+    unwrap(httpStore.get<PosReturnResponse[]>(returnsUrl(`/by-ticket/${ticketId}`))),
+
+  getReturn: (id: number): Promise<PosReturnResponse> =>
+    unwrap(httpStore.get<PosReturnResponse>(returnsUrl(`/${id}`))),
+
+  createReturn: (payload: PosReturnCreateRequest): Promise<PosReturnResponse> =>
+    unwrap(httpStore.post<PosReturnResponse>(returnsUrl(), payload)),
+
+  confirmReturn: (id: number): Promise<PosReturnResponse> =>
+    unwrap(httpStore.post<PosReturnResponse>(returnsUrl(`/${id}/confirm`))),
+
+  cancelReturn: (id: number): Promise<PosReturnResponse> =>
+    unwrap(httpStore.post<PosReturnResponse>(returnsUrl(`/${id}/cancel`))),
 };

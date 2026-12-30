@@ -55,15 +55,28 @@ export const QUOTATION_STATUS_BADGE: Record<QuotationStatus, BadgeSemantic> = {
   CANCELADO: "secondary",
 };
 
-/** Book document: reception of a confirmed purchase order (not soft-deleted). */
-export type PurchaseReceipt = {
-  id: number;
-  purchaseOrderId: number;
-  receivedAt: string;
-  warehouseName: string;
-  lineCount: number;
-  status: "POSTED";
-};
+export const OPEN_QUOTATION_STATUSES: readonly QuotationStatus[] = [
+  "BORRADOR",
+  "ENVIADO",
+  "RESPONDIDO",
+  "APROBADO",
+];
+
+export const OPEN_ORDER_STATUSES: readonly OrderStatus[] = [
+  "BORRADOR",
+  "PENDIENTE_APROBACION",
+  "PENDIENTE",
+  "CONFIRMADO",
+  "PARCIAL",
+];
+
+export const RECEIVABLE_ORDER_STATUSES: readonly OrderStatus[] = ["CONFIRMADO", "PARCIAL"];
+
+export const CLOSED_ORDER_STATUSES: readonly OrderStatus[] = [
+  "COMPLETO",
+  "CANCELADO",
+  "RECHAZADO",
+];
 
 export type ProcurementPipelineCounts = {
   rfqOpen: number;

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileSignature, Loader2, Plus, Search } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { ContractService, readContractError } from "@/api/services/contractService";
 import { EmployeeService } from "@/api/services/employeeService";
 import { LegalEntityService } from "@/api/services/legalEntityService";

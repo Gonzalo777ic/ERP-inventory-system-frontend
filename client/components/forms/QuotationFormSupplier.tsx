@@ -1,3 +1,4 @@
+import { FormGuard } from "@/components/FormErrorSummary";
 import React, { useMemo, useEffect } from "react";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -20,7 +21,9 @@ const detailSchema = z.object({
   productName: z.string().min(2, "El nombre del producto es requerido"),
   quantity: z.coerce.number().min(1, "Cantidad mínima 1"),
   quotedPrice: z.coerce.number().min(0, "El precio no puede ser negativo"),
-  skuSuggestion: z.string().optional()
+  skuSuggestion: z.string().optional(),
+  leadTimeDays: z.number().nullable().optional(),
+  promisedDeliveryDate: z.string().nullable().optional()
 });
 
 const formSchema = z.object({
@@ -29,12 +32,15 @@ const formSchema = z.object({
 });
 
 
+type QuotationFormValues = z.infer<typeof formSchema>;
+
 interface Props {
   supplierId: number;
   requirementId?: number | null;
   initialData?: Quotation;
   onSubmit: (data: QuotationPayload) => void;
   isLoading: boolean;
+  submitError?: unknown;
 }
 
 export const QuotationFormSupplier: React.FC<Props> = ({
@@ -43,11 +49,12 @@ export const QuotationFormSupplier: React.FC<Props> = ({
   initialData,
   onSubmit,
   isLoading,
+  submitError,
 }) => {
   const { data: products } = useQuery({ queryKey: ['products'], queryFn: getProducts });
 
 
-  const defaultValues = useMemo(() => {
+  const defaultValues = useMemo<QuotationFormValues>(() => {
 
     if (initialData) {
         return {
@@ -60,7 +67,9 @@ export const QuotationFormSupplier: React.FC<Props> = ({
                 productName: d.productName || "",
                 quantity: d.quantity,
                 quotedPrice: d.quotedPrice,
-                skuSuggestion: d.skuSuggestion || ""
+                skuSuggestion: d.skuSuggestion || "",
+                leadTimeDays: d.leadTimeDays ?? null,
+                promisedDeliveryDate: d.promisedDeliveryDate ?? null
             }))
         };
     }
@@ -71,7 +80,7 @@ export const QuotationFormSupplier: React.FC<Props> = ({
     };
   }, [initialData]);
 
-  const form = useForm({
+  const form = useForm<QuotationFormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: defaultValues
   });
@@ -87,33 +96,35 @@ export const QuotationFormSupplier: React.FC<Props> = ({
     name: "details"
   });
 
-  const handleSubmit = (values: any) => {
-    console.log("Validación exitosa, enviando payload...", values);
+  const handleSubmit = (values: QuotationFormValues) => {
     
 
     const payload: QuotationPayload = {
       supplierId: supplierId,
       requirementId: requirementId ?? initialData?.requirementId ?? null,
-      requestDate: new Date().toISOString().split('T')[0],
+      requestDate: initialData?.requestDate || new Date().toISOString().split('T')[0],
+      expirationDate: initialData?.expirationDate,
       status: initialData ? initialData.status : 'BORRADOR',
       notes: values.notes,
-      details: values.details.map((d: any) => ({
+      details: values.details.map((d) => ({
         productId: d.isNewProduct ? null : (d.productId ? Number(d.productId) : null),
         productName: d.productName,
         quantity: d.quantity,
         quotedPrice: d.quotedPrice,
-        skuSuggestion: d.skuSuggestion
+        skuSuggestion: d.skuSuggestion,
+        leadTimeDays: d.leadTimeDays ?? null,
+        promisedDeliveryDate: d.promisedDeliveryDate ?? null
       }))
     };
     
     onSubmit(payload);
   };
 
-  const onInvalid = (errors: any) => console.error("Errores de validación:", errors);
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(handleSubmit, onInvalid)} className="space-y-6">
+      <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6">
+        <FormGuard form={form} submitError={submitError} />
         
         {}
         <FormField
@@ -244,7 +255,7 @@ export const QuotationFormSupplier: React.FC<Props> = ({
                     </div>
 
                     <div className="col-span-1">
-                        <Button type="button" variant="ghost" size="icon" onClick={() => remove(index)}>
+                        <Button type="button" variant="ghost" size="icon" title="Quitar" aria-label="Quitar fila" onClick={() => remove(index)}>
                             <Trash2 className="h-4 w-4 text-red-500"/>
                         </Button>
                     </div>

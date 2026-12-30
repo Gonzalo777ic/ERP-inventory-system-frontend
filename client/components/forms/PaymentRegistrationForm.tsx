@@ -1,3 +1,7 @@
+import { useIdempotentIntent } from "@/lib/idempotency";
+import { FormGuard } from "@/components/FormErrorSummary";
+import { readApiError } from "@/lib/apiError";
+import { confirmDiscardChanges } from "@/hooks/useUnsavedChanges";
 import React from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -13,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 
 import { PaymentMethodService } from "@/api/services/paymentMethodService";
 import { CollectionService } from "@/api/services/collectionService";
@@ -40,7 +44,7 @@ export const PaymentRegistrationForm: React.FC<Props> = ({ sale, balance, onSucc
 
 
   const { data: paymentMethods } = useQuery({
-    queryKey: ['payment-methods'],
+    queryKey: ['treasury-payment-methods'],
     queryFn: PaymentMethodService.getAll
   });
 
@@ -54,18 +58,20 @@ export const PaymentRegistrationForm: React.FC<Props> = ({ sale, balance, onSucc
   });
 
 
+  const intent = useIdempotentIntent();
   const createMutation = useMutation({
-    mutationFn: CollectionService.create,
+    mutationFn: (payload: CollectionPayload) => intent.run(payload, (key) => CollectionService.create(payload, key)),
     onSuccess: () => {
       toast.success("Pago registrado correctamente");
       queryClient.invalidateQueries({ queryKey: ['sales'] });
       queryClient.invalidateQueries({ queryKey: ['collections'] });
       onSuccess();
     },
-    onError: () => toast.error("Error al registrar el pago")
+    onError: (error) => toast.error(readApiError(error, "Error al registrar el pago"))
   });
 
   const onSubmit = (values: z.infer<typeof formSchema>) => {
+    if (createMutation.isPending) return;
     if (values.amount > balance + 0.1) {
        form.setError("amount", { message: "El monto excede el saldo pendiente" });
        return;
@@ -85,6 +91,7 @@ export const PaymentRegistrationForm: React.FC<Props> = ({ sale, balance, onSucc
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+        <FormGuard form={form} submitError={createMutation.error} fallback="Error al registrar el pago" />
         
         {}
         <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-md flex justify-between items-center mb-2">
@@ -165,7 +172,7 @@ export const PaymentRegistrationForm: React.FC<Props> = ({ sale, balance, onSucc
                 <SelectContent>
                     {paymentMethods?.map((pm) => (
                         <SelectItem key={pm.id} value={pm.id.toString()}>
-                            {pm.name} ({pm.type})
+                            {pm.name} ({pm.kindLabel})
                         </SelectItem>
                     ))}
                 </SelectContent>
@@ -190,7 +197,7 @@ export const PaymentRegistrationForm: React.FC<Props> = ({ sale, balance, onSucc
         />
 
         <div className="flex justify-end gap-2 pt-4">
-            <Button type="button" variant="outline" onClick={onCancel}>Cancelar</Button>
+            <Button type="button" variant="outline" onClick={() => void confirmDiscardChanges().then((ok) => ok && onCancel())}>Cancelar</Button>
             <Button type="submit" disabled={createMutation.isPending} className="bg-primary hover:bg-primary/90">
                 {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Confirmar Pago

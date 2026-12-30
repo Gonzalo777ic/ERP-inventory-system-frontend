@@ -1,3 +1,5 @@
+import { confirmAction } from "@/components/ConfirmDialog";
+import { readApiError } from "@/lib/apiError";
 import React, { useEffect, useState } from "react";
 import { AnnouncementService } from "@/api/services/announcementService";
 import { Announcement, AnnouncementDTO } from "@/types/store/announcement";
@@ -11,13 +13,13 @@ import {
   Edit,
   AlertTriangle,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 
 import { AnnouncementForm } from "../components/forms/AnnouncementForm";
 
 interface ConfirmState {
   isOpen: boolean;
-  type: "DELETE" | "TOGGLE" | null;
+  type: "TOGGLE" | null;
   id: number | null;
   title: string;
   message: string;
@@ -91,17 +93,19 @@ const AnnouncementsPage: React.FC = () => {
     }
   };
 
-  const requestDelete = (id: number) => {
-    setConfirmState({
-      isOpen: true,
-      type: "DELETE",
-      id,
-      title: "¿Eliminar Anuncio?",
-      message:
-        "Esta acción es irreversible. El anuncio dejará de ser visible inmediatamente.",
-      confirmBtnText: "Sí, Eliminar",
-      confirmBtnStyle: "danger",
+  const requestDelete = async (id: number) => {
+    const accepted = await confirmAction({
+      title: "¿Dar de baja el anuncio?",
+      description: "El anuncio dejará de ser visible y su histórico se conservará.",
     });
+    if (!accepted) return;
+    try {
+      await AnnouncementService.delete(id);
+      toast.success("Anuncio dado de baja");
+      loadData();
+    } catch (error) {
+      toast.error(readApiError(error, "No se pudo dar de baja el anuncio."));
+    }
   };
 
   const requestToggle = (ann: Announcement) => {
@@ -120,10 +124,7 @@ const AnnouncementsPage: React.FC = () => {
   const executeConfirmation = async () => {
     if (!confirmState.id || !confirmState.type) return;
     try {
-      if (confirmState.type === "DELETE") {
-        await AnnouncementService.delete(confirmState.id);
-        toast.success("Anuncio eliminado correctamente");
-      } else if (confirmState.type === "TOGGLE") {
+      if (confirmState.type === "TOGGLE") {
         await AnnouncementService.toggleActive(confirmState.id);
         toast.success("Estado actualizado correctamente");
       }
@@ -254,6 +255,8 @@ const AnnouncementsPage: React.FC = () => {
                       </button>
                       <button
                         onClick={() => requestDelete(ann.id)}
+                        title="Dar de baja"
+                        aria-label="Dar de baja anuncio"
                         className="text-red-600 hover:text-red-800 p-1 rounded hover:bg-red-50"
                       >
                         <Trash2 className="w-4 h-4" />

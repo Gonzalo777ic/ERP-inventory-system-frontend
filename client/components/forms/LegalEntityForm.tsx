@@ -1,3 +1,5 @@
+import { FormGuard } from "@/components/FormErrorSummary";
+import { readApiError } from "@/lib/apiError";
 import React, { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -60,6 +62,7 @@ export const LegalEntityForm: React.FC<LegalEntityFormProps> = ({
   });
 
   const { isSubmitting } = form.formState;
+  const [submitError, setSubmitError] = React.useState<unknown>(null);
 
   useEffect(() => {
     if (initialData) {
@@ -75,6 +78,7 @@ export const LegalEntityForm: React.FC<LegalEntityFormProps> = ({
   }, [initialData, form]);
 
   const onSubmit = async (data: z.infer<typeof formSchema>) => {
+    setSubmitError(null);
     try {
 
 
@@ -92,12 +96,12 @@ export const LegalEntityForm: React.FC<LegalEntityFormProps> = ({
       }
       onSuccess();
       if (!initialData) form.reset(); 
-    } catch (error: any) {
-      console.error(error);
-      const msg = error.response?.data || "Ocurrió un error al guardar.";
+    } catch (error) {
+      setSubmitError(error);
+      const msg = readApiError(error, "Ocurrió un error al guardar.");
       toast({
         title: "Error",
-        description: typeof msg === 'string' ? msg : "Verifique los datos.",
+        description: msg,
         variant: "destructive",
       });
     }
@@ -106,6 +110,7 @@ export const LegalEntityForm: React.FC<LegalEntityFormProps> = ({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+        <FormGuard form={form} submitError={submitError} />
         
         <div className="grid grid-cols-2 gap-4">
           <FormField

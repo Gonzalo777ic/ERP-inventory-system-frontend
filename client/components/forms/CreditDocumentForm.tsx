@@ -1,3 +1,5 @@
+import { FormGuard } from "@/components/FormErrorSummary";
+import { readApiError } from "@/lib/apiError";
 import React, { useState, useMemo, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -94,11 +96,13 @@ export const CreditDocumentForm: React.FC<CreditDocumentFormProps> = ({ onSucces
         }
     }, [legalEntities, form]);
 
+    const [submitError, setSubmitError] = useState<unknown>(null);
     const { isSubmitting } = form.formState;
     const watchedType = form.watch("type");
     const formData = form.watch();
 
     const onSubmit = async (data: z.infer<typeof formSchema>) => {
+        setSubmitError(null);
         try {
 
             const payload: CreditDocumentPayload = {
@@ -121,8 +125,9 @@ export const CreditDocumentForm: React.FC<CreditDocumentFormProps> = ({ onSucces
             toast({ title: "Documento Emitido", description: `Se ha generado el título ${data.documentNumber}.` });
             onSuccess();
         } catch (error) {
+            setSubmitError(error);
             console.error(error);
-            toast({ title: "Error", description: "No se pudo emitir el documento.", variant: "destructive" });
+            toast({ title: "Error", description: readApiError(error, "No se pudo emitir el documento."), variant: "destructive" });
         }
     };
 
@@ -146,6 +151,7 @@ export const CreditDocumentForm: React.FC<CreditDocumentFormProps> = ({ onSucces
             <div className="flex-1 overflow-y-auto pr-1">
                 <Form {...form}>
                     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+                        <FormGuard form={form} submitError={submitError} fallback="No se pudo emitir el documento." />
                         
                         <div className="hidden">
                             <FormField control={form.control} name="accountsReceivableId" render={({ field }) => (

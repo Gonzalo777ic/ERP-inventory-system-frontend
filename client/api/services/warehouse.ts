@@ -6,6 +6,8 @@ export interface Warehouse {
     name: string;
     locationAddress: string;
     isMain: boolean;
+    companyId?: number;
+    code?: string;
 }
 
 
@@ -54,9 +56,9 @@ export const updateWarehouse = async (id: number, warehouseData: Partial<Warehou
 };
 
 /**
- * Elimina un almacén por su ID.
+ * Da de baja un almacén por su ID.
  * DELETE /api/inventory/warehouses/{id}
- * @param id El ID del almacén a eliminar.
+ * @param id El ID del almacén que se dará de baja.
  */
 export const deleteWarehouse = async (id: number): Promise<void> => {
     await http.delete(`${WAREHOUSE_API_BASE_URL}/${id}`);

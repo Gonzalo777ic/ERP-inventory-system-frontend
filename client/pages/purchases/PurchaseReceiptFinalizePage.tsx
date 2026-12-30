@@ -1,14 +1,18 @@
+import { useIdempotentIntent } from "@/lib/idempotency";
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Save, Warehouse } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import {
   getPurchaseOrderById,
+  readPurchaseOrderError,
   receivePurchaseOrder,
 } from "@/api/services/purchase-order";
 import { getAllWarehouses } from "@/api/services/warehouse";
 import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
+import { ReceiptTracePanel, tracesAreValid, withTraces, type ReceiptTraces } from "@/components/compras/ReceiptTracePanel";
+import { InternalLocationSelect } from "@/components/inventory/InternalLocationSelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -39,6 +43,8 @@ export default function PurchaseReceiptFinalizePage() {
   const [documentSeries, setDocumentSeries] = useState("");
   const [documentNumber, setDocumentNumber] = useState("");
   const [observations, setObservations] = useState("");
+  const [locationId, setLocationId] = useState<number | "">("");
+  const [traces, setTraces] = useState<ReceiptTraces>({});
 
   const { data: order, isLoading } = useQuery({
     queryKey: [...ORDERS_QUERY, orderId],
@@ -54,12 +60,13 @@ export default function PurchaseReceiptFinalizePage() {
     (item) => item.id === savedDraft?.warehouseId || item.id === order?.receiptWarehouseId,
   );
 
+  const intent = useIdempotentIntent();
   const mutation = useMutation({
     mutationFn: () => {
       if (!savedDraft) throw new Error("No hay cantidades grabadas para esta recepción.");
-      return receivePurchaseOrder(orderId, {
+      const payload = {
         warehouseId: savedDraft.warehouseId,
-        lines: savedDraft.lines,
+        lines: withTraces(savedDraft.lines, traces),
         operationDate,
         accountingPeriod,
         localName: warehouse?.locationAddress ?? "",
@@ -67,18 +74,22 @@ export default function PurchaseReceiptFinalizePage() {
         documentSeries,
         documentNumber,
         observations,
-      });
+        internalLocationId: locationId === "" ? null : locationId,
+      };
+      return intent.run({ orderId, payload }, (key) => receivePurchaseOrder(orderId, payload, key));
     },
     onSuccess: () => {
       clearPurchaseReceiptDraft(orderId);
       queryClient.invalidateQueries({ queryKey: ORDERS_QUERY });
       queryClient.invalidateQueries({ queryKey: ["stock-dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["inventory-movements"] });
+      queryClient.invalidateQueries({ queryKey: ["expiring-lots"] });
+      queryClient.invalidateQueries({ queryKey: ["trace-lots"] });
       toast.success(`Ingreso registrado para OC-${orderId}.`);
       navigate("/inventory-movements");
     },
     onError: (error: unknown) => {
-      toast.error(error instanceof Error ? error.message : "No se pudo registrar la operación.");
+      toast.error(readPurchaseOrderError(error, "No se pudo registrar la operación."));
     },
   });
 
@@ -146,6 +157,10 @@ export default function PurchaseReceiptFinalizePage() {
           <Field label="Almacén">
             <Input value={warehouse?.name ?? ""} readOnly />
           </Field>
+          <div className="space-y-2 text-sm md:col-span-2">
+            <span className="font-medium text-foreground">Ubicación interna</span>
+            <InternalLocationSelect warehouseId={savedDraft.warehouseId} value={locationId} onChange={setLocationId} />
+          </div>
           <Field label="Tipo de documento">
             <Input value={documentType} onChange={(e) => setDocumentType(e.target.value)} placeholder="G/R" />
           </Field>
@@ -167,8 +182,19 @@ export default function PurchaseReceiptFinalizePage() {
           </div>
         </div>
 
+        <ReceiptTracePanel
+          order={order}
+          lines={savedDraft.lines}
+          traces={traces}
+          receivedOn={operationDate}
+          onChange={setTraces}
+        />
+
         <div className="border-t border-border p-4">
-          <Button onClick={() => mutation.mutate()} disabled={mutation.isPending}>
+          <Button
+            onClick={() => !mutation.isPending && mutation.mutate()}
+            disabled={mutation.isPending || !tracesAreValid(savedDraft.lines, traces, operationDate)}
+          >
             {mutation.isPending ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (

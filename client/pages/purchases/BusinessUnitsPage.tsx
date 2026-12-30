@@ -1,8 +1,9 @@
+import { useScopedCompany } from "@/hooks/useActiveCompany";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Building2, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { BusinessUnitService, readRequirementError } from "@/api/services/purchaseRequirement";
 import { LegalEntityService } from "@/api/services/legalEntityService";
 import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
@@ -27,13 +28,11 @@ import {
 
 export default function BusinessUnitsPage() {
   const queryClient = useQueryClient();
-  const [legalEntityId, setLegalEntityId] = useState<number | null>(null);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
 
   const entitiesQuery = useQuery({ queryKey: ["legal-entities"], queryFn: LegalEntityService.getAll });
-  const entities = entitiesQuery.data ?? [];
-  const activeId = legalEntityId ?? entities[0]?.id ?? null;
+  const { options: entities, companyId: activeId, select: setLegalEntityId } = useScopedCompany(entitiesQuery.data ?? []);
 
   const unitsQuery = useQuery({
     queryKey: ["business-units", activeId],

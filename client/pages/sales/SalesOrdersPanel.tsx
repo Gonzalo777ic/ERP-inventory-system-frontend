@@ -1,7 +1,13 @@
 import { Link } from "react-router-dom";
 import { Eye, Loader2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { SalesCommercialService } from "../../api/services/salesCommercialService";
+import { partnerLabel } from "../../api/services/partnerService";
+import {
+  SALES_COMMERCIAL_STALE_MS,
+  SalesCommercialService,
+  salesCommercialQueryKeys,
+} from "../../api/services/salesCommercialService";
+import { CommercialErrorState } from "../../components/commercial/CommercialErrorState";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
@@ -13,15 +19,17 @@ import {
   TableRow,
 } from "../../components/ui/table";
 import {
-  SALES_ORDER_STATUS_BADGE,
-  SALES_ORDER_STATUS_LABELS,
+  SALE_ORDER_STATUS_BADGE,
+  SALE_ORDER_STATUS_LABELS,
+  saleOrderReference,
 } from "../../types/salesCommercial";
 import { formatCurrency, formatDate } from "../../utils/format";
 
 export function SalesOrdersPanel() {
-  const { data: orders = [], isLoading, isError, error } = useQuery({
-    queryKey: ["sales-orders"],
+  const { data: orders = [], isLoading, isError, error, refetch, isFetching } = useQuery({
+    queryKey: salesCommercialQueryKeys.orders(),
     queryFn: () => SalesCommercialService.listOrders(),
+    staleTime: SALES_COMMERCIAL_STALE_MS,
   });
 
   if (isLoading) {
@@ -35,9 +43,12 @@ export function SalesOrdersPanel() {
 
   if (isError) {
     return (
-      <p className="text-center py-10 text-destructive">
-        {error instanceof Error ? error.message : "Error al cargar pedidos."}
-      </p>
+      <CommercialErrorState
+        error={error}
+        fallback="Error al cargar pedidos."
+        retrying={isFetching}
+        onRetry={() => void refetch()}
+      />
     );
   }
 
@@ -65,27 +76,23 @@ export function SalesOrdersPanel() {
       <TableBody>
         {orders.map((order) => (
           <TableRow key={order.id} className="transition-colors duration-150">
-            <TableCell className="font-medium">{order.number}</TableCell>
-            <TableCell>{order.partnerName}</TableCell>
-            <TableCell>{formatDate(order.orderedAt)}</TableCell>
+            <TableCell className="font-medium">{saleOrderReference(order)}</TableCell>
+            <TableCell>{partnerLabel(order)}</TableCell>
+            <TableCell>{formatDate(order.confirmedAt ?? order.createdAt)}</TableCell>
             <TableCell>
-              <Badge variant={SALES_ORDER_STATUS_BADGE[order.status]}>
-                {SALES_ORDER_STATUS_LABELS[order.status]}
+              <Badge variant={SALE_ORDER_STATUS_BADGE[order.status]}>
+                {SALE_ORDER_STATUS_LABELS[order.status]}
               </Badge>
             </TableCell>
             <TableCell className="text-sm text-muted-foreground">
-              {order.quotationId
-                ? `Cotización #${order.quotationId}`
-                : order.saleId
-                  ? `Venta fiscal #${order.saleId}`
-                  : "—"}
+              {order.opportunityId ? `Oportunidad #${order.opportunityId}` : "—"}
             </TableCell>
-            <TableCell className="font-bold text-right">
-              {formatCurrency(order.total.amount, order.total.currency)}
+            <TableCell className="font-bold text-right tabular-nums">
+              {formatCurrency(order.totalAmount, order.currency)}
             </TableCell>
             <TableCell className="text-center">
               <Button asChild variant="ghost" size="icon" title="Ver detalle">
-                <Link to={`/sales/orders/${order.id}`}>
+                <Link to={`/sales/orders/${order.id}`} aria-label="Ver detalle">
                   <Eye className="h-4 w-4" />
                 </Link>
               </Button>

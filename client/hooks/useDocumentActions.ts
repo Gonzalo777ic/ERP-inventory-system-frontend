@@ -1,5 +1,6 @@
+import { parseApiError, readApiError } from "@/lib/apiError";
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from "@/hooks/use-toast";
 import { CreditDocumentService } from '../api/services/creditDocumentService';
 
 export const useDocumentActions = () => {
@@ -45,12 +46,12 @@ export const useDocumentActions = () => {
 
             setTimeout(() => window.URL.revokeObjectURL(url), 100);
 
-        } catch (error: any) {
+        } catch (error) {
 
-            if (error.response?.status === 403) {
+            if (parseApiError(error, "").status === 403) {
                 toast.error("Debes firmar el documento antes de descargar el PDF oficial.");
             } else {
-                toast.error("Error al generar el PDF.");
+                toast.error(readApiError(error, "Error al generar el PDF."));
             }
         } finally {
             setIsLoading(false);

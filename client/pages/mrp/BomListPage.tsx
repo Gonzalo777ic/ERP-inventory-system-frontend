@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { Archive, Layers, Loader2, Plus, Search, X } from "lucide-react";
-import { toast } from "sonner";
-import { MrpService } from "@/api/services/mrpService";
+import { toast } from "@/hooks/use-toast";
+import { readApiError } from "@/lib/apiError";
+import { filterBoms, labelBom, MrpService } from "@/api/services/mrpService";
+import {
+  InventoryLabelsNotice,
+  useInventoryLabels,
+} from "@/components/inventory/InventoryLabelsNotice";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { MrpSubNav } from "@/components/mrp/MrpSubNav";
 import { RecipeCreateDialog } from "@/components/mrp/RecipeCreateDialog";
 import { Badge } from "@/components/ui/badge";
@@ -18,11 +24,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { BomResponse } from "@/types/inventory/mrp";
-import {
-  BOM_STATUS_BADGE,
-  BOM_STATUS_LABELS,
-  formatMrpInstant,
-} from "./mrpLabels";
+import { BOM_STATUS_BADGE, BOM_STATUS_LABELS } from "./mrpLabels";
 
 export default function BomListPage() {
   const queryClient = useQueryClient();
@@ -43,11 +45,30 @@ export default function BomListPage() {
     }
   }, [searchParams, setSearchParams]);
 
+  const catalog = useInventoryLabels({ warehouses: false });
+
   const listQuery = useQuery({
-    queryKey: ["mrp-boms", search, includeRetired],
+    queryKey: ["mrp-boms", presetProductId],
     queryFn: () =>
-      MrpService.listBoms({ search, includeRetired }),
+      MrpService.listBoms({
+        productId: presetProductId ?? undefined,
+        includeRetired: true,
+      }),
     staleTime: 30_000,
+  });
+
+  const activateMutation = useMutation({
+    mutationFn: (id: number) => MrpService.activateBom(id),
+    onSuccess: (bom) => {
+      toast.success(`«${bom.code}» activada.`);
+      queryClient.invalidateQueries({ queryKey: ["mrp-boms"] });
+      queryClient.invalidateQueries({ queryKey: ["mrp-finished-products"] });
+      queryClient.invalidateQueries({ queryKey: ["mrp-hub-summary"] });
+      setSelected((cur) => (cur?.id === bom.id ? bom : cur));
+    },
+    onError: (err: unknown) => {
+      toast.error(readApiError(err, "No se pudo activar la receta."));
+    },
   });
 
   const retireMutation = useMutation({
@@ -55,17 +76,23 @@ export default function BomListPage() {
     onSuccess: (bom) => {
       toast.success(`«${bom.code}» dada de baja. El histórico se conserva.`);
       queryClient.invalidateQueries({ queryKey: ["mrp-boms"] });
+      queryClient.invalidateQueries({ queryKey: ["mrp-finished-products"] });
       queryClient.invalidateQueries({ queryKey: ["mrp-hub-summary"] });
       setPendingRetire(null);
       setSelected((cur) => (cur?.id === bom.id ? bom : cur));
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "No se pudo dar de baja.");
+      toast.error(readApiError(err, "No se pudo dar de baja."));
     },
   });
 
-  const rows = (listQuery.data ?? []).filter((bom) =>
-    presetProductId == null ? true : bom.productId === presetProductId,
+  const rows = useMemo(
+    () =>
+      filterBoms(
+        (listQuery.data ?? []).map((bom) => labelBom(bom, catalog.labels)),
+        { search, includeRetired },
+      ),
+    [listQuery.data, catalog.labels, search, includeRetired],
   );
 
   return (
@@ -78,7 +105,6 @@ export default function BomListPage() {
           </div>
           <p className="text-sm text-muted-foreground">
             Recetas (BOM) de productos terminados: componentes y cantidad por ciclo.
-            {MrpService.isMockMode() ? " (demo local)" : null}
           </p>
         </div>
         <Button className="gap-2 shadow-md" onClick={() => setCreateOpen(true)}>
@@ -109,6 +135,8 @@ export default function BomListPage() {
         </Button>
       </div>
 
+      <InventoryLabelsNotice source={catalog} />
+
       <section className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
         {listQuery.isLoading ? (
           <div className="flex items-center justify-center py-16 text-muted-foreground">
@@ -116,12 +144,12 @@ export default function BomListPage() {
             <span className="ml-3">Cargando BOM…</span>
           </div>
         ) : listQuery.isError ? (
-          <p className="p-6 font-semibold text-destructive">
-            Error:{" "}
-            {listQuery.error instanceof Error
-              ? listQuery.error.message
-              : "desconocido"}
-          </p>
+          <QueryErrorState
+            title="No se pudieron cargar las recetas"
+            error={listQuery.error}
+            retrying={listQuery.isFetching}
+            onRetry={() => void listQuery.refetch()}
+          />
         ) : rows.length === 0 ? (
           <p className="text-center py-10 text-muted-foreground">
             No hay recetas para mostrar.
@@ -163,6 +191,16 @@ export default function BomListPage() {
                       >
                         Ver
                       </Button>
+                      {bom.status === "DRAFT" ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={activateMutation.isPending}
+                          onClick={() => activateMutation.mutate(bom.id)}
+                        >
+                          Activar
+                        </Button>
+                      ) : null}
                       {bom.status === "ACTIVE" ? (
                         <Button
                           variant="ghost"
@@ -185,7 +223,7 @@ export default function BomListPage() {
 
       {selected ? (
         <BomDetailPanel
-          bom={selected}
+          bom={labelBom(selected, catalog.labels)}
           onClose={() => setSelected(null)}
           onRetire={() => setPendingRetire(selected)}
         />
@@ -251,9 +289,6 @@ function BomDetailPanel({
         <div className="space-y-1">
           <h2 className="text-2xl font-bold">{bom.code}</h2>
           <p className="text-sm text-muted-foreground">{bom.name}</p>
-          <p className="text-xs text-muted-foreground">
-            Actualizado: {formatMrpInstant(bom.updatedAt)}
-          </p>
         </div>
         <div className="flex items-center gap-2">
           {bom.status === "ACTIVE" ? (
@@ -285,12 +320,6 @@ function BomDetailPanel({
             </span>
           </span>
         </div>
-        {bom.deletedAt ? (
-          <p className="text-xs text-muted-foreground">
-            Baja: {formatMrpInstant(bom.deletedAt)}
-            {bom.deletedBy ? ` · ${bom.deletedBy}` : null}
-          </p>
-        ) : null}
         <Table>
           <TableHeader className="bg-muted">
             <TableRow>

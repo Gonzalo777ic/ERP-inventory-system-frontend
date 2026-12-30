@@ -4,7 +4,7 @@ import { BrandLoader } from "../components/BrandLoader";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { useNavigate } from 'react-router-dom';
-import toast from 'react-hot-toast';
+import { toast } from "@/hooks/use-toast";
 
 const UNAUTHORIZED_FLAG = 'unauthorized_access';
 
@@ -17,7 +17,6 @@ const Login = () => {
 
         if (wasUnauthorized === 'true') {
             toast.error('Privilegios insuficientes. Acceso denegado. Se requiere el rol ADMIN.', {
-                position: 'bottom-right',
                 duration: 5000,
             });
             

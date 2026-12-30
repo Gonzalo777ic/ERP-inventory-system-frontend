@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, ShoppingBag } from "lucide-react";
 import { ReportsService } from "@/api/services/reportsService";
+import { ReportErrorState } from "@/components/reports/ReportErrorState";
 import { ReportsSubNav } from "@/components/reports/ReportsSubNav";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -11,13 +12,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatReportInstant, formatReportMoney } from "./reportLabels";
+import {
+  REPORTS_STALE_TIME_MS,
+  formatReportInstant,
+  formatReportMoney,
+} from "./reportLabels";
 
 export default function SalesReportPage() {
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ["reports-sales"],
     queryFn: () => ReportsService.getSalesKpi(),
-    staleTime: 30_000,
+    staleTime: REPORTS_STALE_TIME_MS,
   });
 
   return (
@@ -28,8 +33,7 @@ export default function SalesReportPage() {
           <h1 className="text-3xl font-bold">Informe de ventas</h1>
         </div>
         <p className="text-sm text-muted-foreground">
-          KPIs comerciales del contexto de ventas (mock / API local).
-          {ReportsService.isMockMode() ? " (demo local)" : null}
+          Ventas emitidas menos devoluciones confirmadas.
         </p>
         {data ? (
           <p className="text-xs text-muted-foreground">
@@ -48,19 +52,22 @@ export default function SalesReportPage() {
       ) : null}
 
       {isError ? (
-        <p className="text-center py-10 text-destructive">
-          {error instanceof Error ? error.message : "Error desconocido"}
-        </p>
+        <ReportErrorState
+          title="No se pudo cargar el informe de ventas."
+          error={error}
+          onRetry={() => refetch()}
+          retrying={isFetching}
+        />
       ) : null}
 
-      {data ? (
+      {data && !isError ? (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Metric
               label="Ventas netas"
               value={formatReportMoney(data.totalNetSales)}
             />
-            <Metric label="Pedidos" value={String(data.totalOrders)} />
+            <Metric label="Ventas" value={String(data.totalOrders)} />
             <Metric
               label="Ticket promedio"
               value={formatReportMoney(data.avgTicket)}
@@ -79,7 +86,7 @@ export default function SalesReportPage() {
               <TableHeader className="bg-muted">
                 <TableRow>
                   <TableHead>Periodo</TableHead>
-                  <TableHead className="text-right">Pedidos</TableHead>
+                  <TableHead className="text-right">Ventas</TableHead>
                   <TableHead className="text-right">Neto</TableHead>
                   <TableHead className="text-right">Devoluciones</TableHead>
                 </TableRow>
@@ -88,11 +95,11 @@ export default function SalesReportPage() {
                 {data.series.map((p) => (
                   <TableRow key={p.period} className="transition-colors duration-150">
                     <TableCell className="font-medium">{p.label}</TableCell>
-                    <TableCell className="text-right">{p.orderCount}</TableCell>
-                    <TableCell className="text-right font-bold">
+                    <TableCell className="tabular-nums text-right">{p.orderCount}</TableCell>
+                    <TableCell className="tabular-nums text-right font-bold">
                       {formatReportMoney(p.netSales)}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="tabular-nums text-right">
                       {formatReportMoney(p.returns)}
                     </TableCell>
                   </TableRow>
@@ -106,31 +113,37 @@ export default function SalesReportPage() {
               <h2 className="text-2xl font-bold">Top productos</h2>
               <Badge variant="neutral">{data.topProducts.length}</Badge>
             </div>
-            <Table>
-              <TableHeader className="bg-muted">
-                <TableRow>
-                  <TableHead>SKU</TableHead>
-                  <TableHead>Producto</TableHead>
-                  <TableHead className="text-right">Unidades</TableHead>
-                  <TableHead className="text-right">Neto</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.topProducts.map((p) => (
-                  <TableRow
-                    key={p.productSku}
-                    className="transition-colors duration-150"
-                  >
-                    <TableCell className="font-medium">{p.productSku}</TableCell>
-                    <TableCell>{p.productName}</TableCell>
-                    <TableCell className="text-right">{p.units}</TableCell>
-                    <TableCell className="text-right font-bold">
-                      {formatReportMoney(p.netSales)}
-                    </TableCell>
+            {data.topProducts.length === 0 ? (
+              <p className="text-center py-10 text-muted-foreground">
+                No hay productos vendidos en este periodo.
+              </p>
+            ) : (
+              <Table>
+                <TableHeader className="bg-muted">
+                  <TableRow>
+                    <TableHead>SKU</TableHead>
+                    <TableHead>Producto</TableHead>
+                    <TableHead className="text-right">Unidades</TableHead>
+                    <TableHead className="text-right">Neto</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {data.topProducts.map((p, index) => (
+                    <TableRow
+                      key={`${p.productSku}-${index}`}
+                      className="transition-colors duration-150"
+                    >
+                      <TableCell className="font-medium">{p.productSku}</TableCell>
+                      <TableCell>{p.productName}</TableCell>
+                      <TableCell className="tabular-nums text-right">{p.units}</TableCell>
+                      <TableCell className="tabular-nums text-right font-bold">
+                        {formatReportMoney(p.netSales)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </section>
         </>
       ) : null}
@@ -142,7 +155,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border border-border bg-card p-4 shadow-xl space-y-1">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="text-xl font-bold">{value}</p>
+      <p className="text-xl font-bold tabular-nums">{value}</p>
     </div>
   );
 }

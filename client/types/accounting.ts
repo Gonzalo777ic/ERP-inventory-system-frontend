@@ -1,9 +1,4 @@
-/**
- * Contabilidad UI contracts (Admin ERP).
- * Account / journal codes live in API or fixtures — never hardcoded in screens.
- */
-
-export const ACCOUNTING_DISPLAY_CURRENCY = "PEN" as const;
+/** Contratos de lectura de Contabilidad entregados por el servicio comercial. */
 
 export type AccountType =
   | "ASSET"
@@ -11,18 +6,20 @@ export type AccountType =
   | "EQUITY"
   | "INCOME"
   | "EXPENSE"
-  | "COST";
+  | "OFF_BALANCE";
 
-export type JournalKind =
-  | "SALES"
-  | "PURCHASES"
-  | "BANK"
-  | "CASH"
-  | "MISCELLANEOUS";
+export type JournalKind = "SALES" | "PURCHASES" | "BANK" | "CASH" | "MISC";
 
-export type JournalEntryStatus = "DRAFT" | "POSTED" | "ANNULLED";
+export type JournalEntryStatus = "DRAFT" | "POSTED" | "REVERSED";
 
-export type AccountingInvoiceKind = "CUSTOMER" | "SUPPLIER";
+export interface AccountingCompany {
+  id: number;
+  name: string;
+  taxId: string | null;
+  defaultCompany: boolean;
+}
+
+export type AccountingInvoiceKind = "CUSTOMER" | "VENDOR";
 
 export type AccountingInvoiceStatus =
   | "DRAFT"
@@ -38,40 +35,34 @@ export type LedgerDocumentStatus =
   | "OVERDUE"
   | "CANCELLED";
 
-export type LedgerInstallmentStatus =
-  | "OPEN"
-  | "PARTIAL"
-  | "PAID"
-  | "OVERDUE";
+export type LedgerInstallmentStatus = "OPEN" | "PARTIAL" | "PAID" | "OVERDUE";
 
-export interface ChartAccount {
-  id: number;
+export interface AccountRef {
   code: string;
   name: string;
-  type: AccountType;
-  parentId: number | null;
-  currency: typeof ACCOUNTING_DISPLAY_CURRENCY;
-  deletedAt: string | null;
 }
 
 export interface AccountingJournal {
   id: number;
+  companyId: number;
   code: string;
   name: string;
   kind: JournalKind;
   defaultAccountId: number | null;
-  deletedAt: string | null;
 }
 
 export interface JournalEntryLine {
   id: number;
-  accountId: number;
+  accountCode: string;
+  accountName: string;
   debit: number;
   credit: number;
-  memo?: string;
+  memo: string | null;
+  costCenterId: number | null;
 }
 
 export interface JournalEntry {
+  key: string;
   id: number;
   number: string;
   journalId: number;
@@ -80,24 +71,24 @@ export interface JournalEntry {
   referenceDocument: string | null;
   status: JournalEntryStatus;
   reversalOfId: number | null;
-  createdBy: string;
+  currency: string;
+  totalDebit: number;
+  totalCredit: number;
+  balanced: boolean;
   lines: JournalEntryLine[];
 }
 
 export interface JournalEntryListQuery {
   search?: string;
   journalId?: number;
-  status?: JournalEntryStatus | "ALL";
+  status?: JournalEntryStatus;
 }
 
 export interface AccountingInvoiceLine {
-  id: number;
+  key: string;
   description: string;
-  quantity: number;
-  unitPrice: number;
-  taxAmount: number;
-  lineTotal: number;
-  accountId: number;
+  account: AccountRef | null;
+  amount: number;
 }
 
 export interface AccountingInvoice {
@@ -107,14 +98,15 @@ export interface AccountingInvoice {
   partnerName: string;
   partnerDocument: string;
   issueDate: string;
-  dueDate: string;
+  dueDate: string | null;
   status: AccountingInvoiceStatus;
   subtotal: number;
   taxTotal: number;
   total: number;
   paidAmount: number;
-  currency: typeof ACCOUNTING_DISPLAY_CURRENCY;
-  journalId: number;
+  balance: number;
+  currency: string;
+  journalId: number | null;
   journalEntryId: number | null;
   lines: AccountingInvoiceLine[];
 }
@@ -128,33 +120,19 @@ export interface LedgerInstallment {
   status: LedgerInstallmentStatus;
 }
 
-export interface AccountsReceivableDoc {
+export interface LedgerDocument {
   id: number;
   number: string;
   partnerName: string;
-  invoiceId: number;
   invoiceNumber: string;
   issueDate: string;
   dueDate: string;
   totalAmount: number;
   paidAmount: number;
+  balance: number;
+  currency: string;
   status: LedgerDocumentStatus;
-  receivableAccountId: number;
-  installments: LedgerInstallment[];
-}
-
-export interface AccountsPayableDoc {
-  id: number;
-  number: string;
-  partnerName: string;
-  invoiceId: number;
-  invoiceNumber: string;
-  issueDate: string;
-  dueDate: string;
-  totalAmount: number;
-  paidAmount: number;
-  status: LedgerDocumentStatus;
-  payableAccountId: number;
+  account: AccountRef | null;
   installments: LedgerInstallment[];
 }
 
@@ -166,4 +144,5 @@ export interface AccountingHubSummary {
   apOpenBalance: number;
   overdueArCount: number;
   overdueApCount: number;
+  currency: string;
 }

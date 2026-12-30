@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { confirmAction } from "@/components/ConfirmDialog";
+import { readApiError } from "@/lib/apiError";
+import React, { useState, useMemo } from "react";
 import {
   Card,
   CardHeader,
@@ -19,7 +21,7 @@ import {
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import {
   Table,
   TableBody,
@@ -51,11 +53,6 @@ const Categories: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(
     null,
   );
-  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
-  const [categoryToDeleteId, setCategoryToDeleteId] = useState<number | null>(
-    null,
-  );
-  const [categoryToDeleteName, setCategoryToDeleteName] = useState<string>("");
   const [isTreeView, setIsTreeView] = useState(false);
 
   const {
@@ -69,26 +66,16 @@ const Categories: React.FC = () => {
 
   const treeData = useMemo(() => listToTree(categories), [categories]);
 
-  useEffect(() => {
-    if (categories.length > 0) {
-      console.log(" Lista plana:", categories);
-      console.log(" Estructura en árbol:", treeData);
-    }
-  }, [categories, treeData]);
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => deleteCategory(id),
     onSuccess: () => {
-      toast.success(`Categoría "${categoryToDeleteName}" eliminada.`);
+      toast.success("Categoría dada de baja.");
       queryClient.invalidateQueries({ queryKey: ["categories"] });
-      setIsDeleteConfirmOpen(false);
-      setCategoryToDeleteId(null);
-      setCategoryToDeleteName("");
     },
-    onError: (error: any) => {
+    onError: (error) => {
       const errorMessage =
-        error.response?.data?.message ||
-        "Error al eliminar la categoría. Podría tener subcategorías o productos asociados.";
+        readApiError(error, "Error al dar de baja la categoría. Podría tener subcategorías o productos asociados.");
       toast.error(errorMessage);
     },
   });
@@ -118,10 +105,9 @@ const Categories: React.FC = () => {
       toast.success("Categoría reubicada con éxito.");
       queryClient.invalidateQueries({ queryKey: ["categories"] });
     },
-    onError: (error: any) => {
+    onError: (error) => {
       const errorMessage =
-        error.response?.data?.message ||
-        "Error al reubicar la categoría. Revise si intenta mover una categoría sobre un descendiente (ciclo).";
+        readApiError(error, "Error al reubicar la categoría. Revise si intenta mover una categoría sobre un descendiente (ciclo).");
       toast.error(errorMessage);
     },
   });
@@ -129,7 +115,6 @@ const Categories: React.FC = () => {
   const handleSaveChanges = (
     changes: { id: number; newParentId: number | null }[],
   ) => {
-    console.log("Cambios recibidos:", changes);
 
     changes.forEach((change) =>
       moveMutation.mutate({
@@ -162,21 +147,13 @@ const Categories: React.FC = () => {
     setSelectedCategory(null);
   };
 
-  const handleConfirmDelete = (category: Category) => {
-    if (category.id) {
-      setCategoryToDeleteId(category.id);
-      setCategoryToDeleteName(category.name);
-      setIsDeleteConfirmOpen(true);
-    }
-  };
-
-  const handleDeleteExecute = () => {
-    if (categoryToDeleteId) deleteMutation.mutate(categoryToDeleteId);
+  const handleConfirmDelete = async (category: Category) => {
+    if (category.id && (await confirmAction({ subject: category.name }))) deleteMutation.mutate(category.id);
   };
 
   if (error) {
     const message =
-      error instanceof Error ? error.message : "Error desconocido.";
+      readApiError(error, "Error desconocido.");
     let errorMessage = `Error al cargar categorías: ${message}`;
     if (message.includes("403")) {
       errorMessage =
@@ -312,6 +289,8 @@ const Categories: React.FC = () => {
                         <Button
                           variant="ghost"
                           size="icon"
+                          title="Dar de baja"
+                          aria-label="Dar de baja"
                           onClick={() =>
                             category.id && handleConfirmDelete(category)
                           }
@@ -348,47 +327,6 @@ const Categories: React.FC = () => {
       </Dialog>
 
       {}
-      <Dialog open={isDeleteConfirmOpen} onOpenChange={setIsDeleteConfirmOpen}>
-        <DialogContent className="sm:max-w-[425px] dark:bg-gray-900">
-          <DialogHeader>
-            <DialogTitle className="flex items-center text-red-500">
-              <AlertTriangle className="mr-2 h-5 w-5" /> Confirmar Eliminación
-            </DialogTitle>
-          </DialogHeader>
-          <div className="py-4 space-y-4">
-            <p className="text-gray-700 dark:text-gray-300">
-              ¿Está seguro que desea eliminar la categoría{" "}
-              <span className="font-bold text-gray-900 dark:text-gray-100">
-                "{categoryToDeleteName}"
-              </span>
-              ?
-            </p>
-            <p className="text-sm text-red-500">
-              ¡Esta acción no se puede deshacer!
-            </p>
-          </div>
-          <div className="flex justify-end space-x-2">
-            <Button
-              variant="outline"
-              onClick={() => setIsDeleteConfirmOpen(false)}
-              disabled={deleteMutation.isPending}
-            >
-              Cancelar
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteExecute}
-              disabled={deleteMutation.isPending}
-            >
-              {deleteMutation.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                "Eliminar"
-              )}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };

@@ -10,6 +10,16 @@ export type QuotationStatus =
   | "RECHAZADO"
   | "CANCELADO";
 
+export const CONVERTIBLE_QUOTATION_STATUSES: readonly QuotationStatus[] = [
+    "RESPONDIDO",
+    "APROBADO",
+];
+
+export const REJECTABLE_QUOTATION_STATUSES: readonly QuotationStatus[] = [
+    "ENVIADO",
+    "RESPONDIDO",
+];
+
 export type QuotationDetail = {
     id: number;
 
@@ -19,6 +29,8 @@ export type QuotationDetail = {
     quantity: number;
     quotedPrice: number;
     skuSuggestion?: string;
+    leadTimeDays?: number | null;
+    promisedDeliveryDate?: string | null;
 };
 
 export type Quotation = {
@@ -29,6 +41,7 @@ export type Quotation = {
     expirationDate?: string;
     status: QuotationStatus;
     totalEstimated: number;
+    currency?: string;
     notes?: string;
     details: QuotationDetail[];
 };
@@ -40,6 +53,15 @@ export type QuotationDetailPayload = {
     quantity: number;
     quotedPrice: number;
     skuSuggestion?: string;
+    leadTimeDays?: number | null;
+    promisedDeliveryDate?: string | null;
+};
+
+/** Result of converting a quotation into a purchase order. */
+export type QuotationConversion = {
+    quotationId: number;
+    purchaseOrderId: number;
+    quotationStatus: QuotationStatus;
 };
 
 export type QuotationPayload = {

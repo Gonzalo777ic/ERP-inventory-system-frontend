@@ -1,17 +1,19 @@
 import { Link } from "react-router-dom";
+import { partnerLabel } from "../../api/services/partnerService";
 import { Badge } from "../../components/ui/badge";
+import { SearchableDropdown } from "../../components/ui/searchable-dropdown";
 import {
   CRM_OPPORTUNITY_STATUS_BADGE,
   CRM_OPPORTUNITY_STATUS_LABELS,
-  type CrmOpportunityDto,
+  type CrmOpportunityView,
   type CrmPipelineStageDto,
 } from "../../types/crm";
 import { formatCurrency } from "../../utils/format";
 
 type Props = {
-  opportunity: CrmOpportunityDto;
+  opportunity: CrmOpportunityView;
   stages: CrmPipelineStageDto[];
-  onMove: (opportunityId: number, stageId: number) => void;
+  onMove: (opportunity: CrmOpportunityView, stage: CrmPipelineStageDto) => void;
   moving: boolean;
 };
 
@@ -30,43 +32,38 @@ export function CrmOpportunityCard({
         >
           {opportunity.name}
         </Link>
-        <p className="text-xs text-muted-foreground">{opportunity.partnerName}</p>
+        <p className="text-xs text-muted-foreground">{partnerLabel(opportunity)}</p>
       </div>
 
       <div className="flex items-center justify-between gap-2">
         <Badge variant={CRM_OPPORTUNITY_STATUS_BADGE[opportunity.status]}>
           {CRM_OPPORTUNITY_STATUS_LABELS[opportunity.status]}
         </Badge>
-        <p className="font-bold text-sm">
-          {formatCurrency(
-            opportunity.expectedRevenue.amount,
-            opportunity.expectedRevenue.currency,
-          )}
+        <p className="font-bold text-sm tabular-nums">
+          {formatCurrency(opportunity.expectedAmount, opportunity.currency)}
         </p>
       </div>
 
       {opportunity.status === "OPEN" ? (
-        <label className="block space-y-1">
+        <div className="space-y-1">
           <span className="text-xs text-muted-foreground">Mover a etapa</span>
-          <select
-            className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          <SearchableDropdown<number>
+            options={stages.map((stage) => ({
+              value: stage.id,
+              label: stage.name,
+              keywords: stage.code,
+            }))}
             value={opportunity.stageId}
             disabled={moving}
             aria-label={`Mover oportunidad ${opportunity.name}`}
-            onChange={(e) => {
-              const nextStageId = Number(e.target.value);
-              if (nextStageId !== opportunity.stageId) {
-                onMove(opportunity.id, nextStageId);
+            onValueChange={(nextStageId) => {
+              const stage = stages.find((s) => s.id === nextStageId);
+              if (stage && stage.id !== opportunity.stageId) {
+                onMove(opportunity, stage);
               }
             }}
-          >
-            {stages.map((stage) => (
-              <option key={stage.id} value={stage.id}>
-                {stage.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
       ) : null}
     </article>
   );

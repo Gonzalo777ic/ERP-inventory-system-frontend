@@ -1,9 +1,10 @@
-import axios from "axios";
 import { storeApiBase } from "../apiBases";
 import { httpStore } from "../httpStore";
 import type {
   AssignDeliveryPayload,
   CreateDispatchGuidePayload,
+  DeliveryProofPayload,
+  DeliveryProofPolicy,
   DispatchCatalogItem,
   DispatchGuide,
   DispatchGuidePage,
@@ -21,19 +22,12 @@ export const dispatchQueryKeys = {
   statuses: () => [...dispatchQueryKeys.all, "statuses"] as const,
   assignmentStatuses: () => [...dispatchQueryKeys.all, "assignment-statuses"] as const,
   scopes: () => [...dispatchQueryKeys.all, "scopes"] as const,
+  deliveryProofPolicy: () => [...dispatchQueryKeys.all, "delivery-proof-policy"] as const,
 };
 
 const guidesUrl = (suffix = "") => `${storeApiBase()}/dispatch/guides${suffix}`;
 
-export function dispatchErrorMessage(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const message = (error.response?.data as { message?: string } | undefined)?.message;
-    if (message && message.trim()) {
-      return message;
-    }
-  }
-  return fallback;
-}
+export { readApiError as dispatchErrorMessage } from "@/lib/apiError";
 
 export const DispatchGuideService = {
   async list(query: DispatchGuideQuery): Promise<DispatchGuidePage> {
@@ -72,6 +66,16 @@ export const DispatchGuideService = {
 
   async assignDelivery(id: number, payload: AssignDeliveryPayload): Promise<DispatchGuide> {
     const response = await httpStore.post<DispatchGuide>(guidesUrl(`/${id}/delivery`), payload);
+    return response.data;
+  },
+
+  async recordDeliveryProof(id: number, payload: DeliveryProofPayload): Promise<DispatchGuide> {
+    const response = await httpStore.post<DispatchGuide>(guidesUrl(`/${id}/delivery/proof`), payload);
+    return response.data;
+  },
+
+  async deliveryProofPolicy(): Promise<DeliveryProofPolicy> {
+    const response = await httpStore.get<DeliveryProofPolicy>(guidesUrl("/delivery-proof-policy"));
     return response.data;
   },
 

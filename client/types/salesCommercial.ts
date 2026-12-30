@@ -1,102 +1,112 @@
 /**
- * Commercial sales quotations & orders for the Ventas app UI.
- * Distinct from purchase RFQs (inventory) and from fiscal Sale registry.
+ * Commercial sales DTOs aligned with com.valeerp.sales.SaleOrderResponse.
+ * A quotation and its order are the same document at different statuses.
  */
 
-export const SALES_COMMERCIAL_CURRENCY = "PEN" as const;
+export type SaleOrderStatus = "DRAFT" | "CONFIRMED" | "CANCELLED" | "EXPIRED";
 
-export type SalesQuotationStatus =
-  | "DRAFT"
-  | "SENT"
-  | "ACCEPTED"
-  | "REJECTED"
-  | "EXPIRED"
-  | "CANCELLED";
+export type SaleDiscountKind = "PERCENT" | "FIXED_AMOUNT";
 
-export type SalesOrderStatus =
-  | "DRAFT"
-  | "CONFIRMED"
-  | "FULFILLED"
-  | "CANCELLED";
-
-export type SalesMoneyDto = {
-  amount: number;
-  currency: typeof SALES_COMMERCIAL_CURRENCY;
+export const SALE_DISCOUNT_KIND_LABELS: Record<SaleDiscountKind, string> = {
+  PERCENT: "Porcentaje",
+  FIXED_AMOUNT: "Monto fijo",
 };
 
-export type SalesCommercialLineDto = {
+/** Cancelled documents were drafts; expired quotations are returned within DRAFT. */
+export const SALE_QUOTATION_STATUSES: readonly SaleOrderStatus[] = ["DRAFT", "CANCELLED"];
+export const SALE_CONFIRMED_ORDER_STATUS: SaleOrderStatus = "CONFIRMED";
+
+export type SaleOrderLineDto = {
   id: number;
-  productSku: string;
+  productId: number;
   productName: string;
   quantity: number;
-  unitPrice: SalesMoneyDto;
-  lineTotal: SalesMoneyDto;
+  unitPrice: number;
+  lineGross: number;
+  lineDiscount: number;
+  globalDiscountShare: number;
+  baseAmount: number;
+  taxAmount: number;
+  lineTotal: number;
+  taxRateId: number | null;
+  taxRate: number | null;
+  promotionId: number | null;
+  promotionKind: string | null;
+  explicitDiscountKind: string | null;
+  explicitDiscountValue: number | null;
+  unitCost: number | null;
+  marginAmount: number | null;
+  marginPercent: number | null;
+  deliveredQuantity: number;
+  pendingQuantity: number;
 };
 
-export type SalesQuotationDto = {
+export type SaleOrderDocumentDto = {
   id: number;
+  saleOrderId: number;
+  series: string;
   number: string;
-  partnerId: number;
-  partnerName: string;
-  status: SalesQuotationStatus;
-  validUntil: string;
+  fullNumber: string;
   issuedAt: string;
-  notes: string | null;
-  lines: SalesCommercialLineDto[];
-  total: SalesMoneyDto;
-  /** Linked sales order id when converted */
-  orderId: number | null;
+  totalAmount: number;
+  currency: string;
+  invoicingPolicy: string;
 };
 
-export type SalesOrderDto = {
+export type SaleOrderDto = {
   id: number;
-  number: string;
   partnerId: number;
-  partnerName: string;
-  status: SalesOrderStatus;
-  orderedAt: string;
+  opportunityId: number | null;
+  status: SaleOrderStatus;
+  invoicingPolicy: string;
+  currency: string;
+  validUntil: string;
+  subtotalAmount: number;
+  discountAmount: number;
+  globalDiscountAmount: number;
+  baseAmount: number;
+  taxAmount: number;
+  totalAmount: number;
+  globalDiscountKind: string | null;
+  globalDiscountValue: number | null;
+  sellerId: number | null;
+  salesTeamId: number | null;
+  territoryId: number | null;
+  commissionRuleId: number | null;
   notes: string | null;
-  quotationId: number | null;
-  /** Optional link to fiscal Sale registry when available */
+  createdAt: string;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  lines: SaleOrderLineDto[];
+  commercialDocument: SaleOrderDocumentDto | null;
+  expiredAt: string | null;
+  marginAmount: number | null;
+  marginPercent: number | null;
+  manualDiscountPercent: number;
   saleId: number | null;
-  lines: SalesCommercialLineDto[];
-  total: SalesMoneyDto;
 };
 
-export const SALES_QUOTATION_STATUS_LABELS: Record<SalesQuotationStatus, string> = {
-  DRAFT: "Borrador",
-  SENT: "Enviada",
-  ACCEPTED: "Aceptada",
-  REJECTED: "Rechazada",
-  EXPIRED: "Vencida",
-  CANCELLED: "Cancelada",
+export type SaleOrderView = SaleOrderDto & {
+  partnerName: string | null;
 };
 
-export const SALES_QUOTATION_STATUS_BADGE: Record<
-  SalesQuotationStatus,
-  "neutral" | "info" | "success" | "danger" | "warning"
-> = {
-  DRAFT: "neutral",
-  SENT: "info",
-  ACCEPTED: "success",
-  REJECTED: "danger",
-  EXPIRED: "warning",
-  CANCELLED: "neutral",
-};
+export function saleOrderReference(order: SaleOrderDto): string {
+  return order.commercialDocument?.fullNumber ?? `#${order.id}`;
+}
 
-export const SALES_ORDER_STATUS_LABELS: Record<SalesOrderStatus, string> = {
+export const SALE_ORDER_STATUS_LABELS: Record<SaleOrderStatus, string> = {
   DRAFT: "Borrador",
   CONFIRMED: "Confirmado",
-  FULFILLED: "Atendido",
   CANCELLED: "Cancelado",
+  EXPIRED: "Vencida",
 };
 
-export const SALES_ORDER_STATUS_BADGE: Record<
-  SalesOrderStatus,
-  "neutral" | "info" | "success" | "danger"
+export const SALE_ORDER_STATUS_BADGE: Record<
+  SaleOrderStatus,
+  "neutral" | "info" | "danger" | "warning"
 > = {
   DRAFT: "neutral",
   CONFIRMED: "info",
-  FULFILLED: "success",
   CANCELLED: "danger",
+  EXPIRED: "warning",
 };

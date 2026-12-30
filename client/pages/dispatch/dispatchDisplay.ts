@@ -14,6 +14,11 @@ export const ASSIGNMENT_BADGE: Record<string, BadgeVariant> = {
   ASSIGNED: "info",
 };
 
+export const DELIVERY_OUTCOME_BADGE: Record<string, BadgeVariant> = {
+  DELIVERED: "success",
+  FAILED: "danger",
+};
+
 export function badgeVariant(map: Record<string, BadgeVariant>, key: string): BadgeVariant {
   return map[key] ?? "neutral";
 }

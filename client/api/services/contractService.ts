@@ -1,4 +1,3 @@
-import axios from "axios";
 import { identityApiBase } from "../apiBases";
 import { httpAuth } from "../httpAuth";
 import type {
@@ -11,14 +10,7 @@ import type {
 
 const contractsUrl = (suffix = "") => `${identityApiBase()}/hr/contracts${suffix}`;
 
-export function readContractError(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const data = error.response?.data;
-    if (typeof data === "string" && data.trim()) return data;
-  }
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
-}
+export { readApiError as readContractError } from "@/lib/apiError";
 
 export interface RosterQuery {
   legalEntityId: number;

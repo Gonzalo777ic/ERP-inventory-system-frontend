@@ -1,10 +1,11 @@
+import { readApiError } from "@/lib/apiError";
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'; 
 import { Button } from '../components/ui/button'; 
 import { Loader2 } from 'lucide-react';
 import { Client, ClientService } from '../api/services/client';
-import toast from 'react-hot-toast';
+import { toast } from "@/hooks/use-toast";
 
 
 
@@ -29,8 +30,7 @@ const ClientsPage: React.FC = () => {
 
     const handleViewDetails = (client: Client) => {
 
-        toast(`Abriendo detalles para: ${client.fullName}`, { icon: '' });
-        console.log("Detalles del cliente:", client);
+        toast.info(`Abriendo detalles para: ${client.fullName}`);
     };
 
     if (isLoading) {
@@ -46,7 +46,7 @@ const ClientsPage: React.FC = () => {
 
         return (
             <div className="p-8 text-red-600 font-medium">
-                 Error al cargar los clientes: {error?.message || "Error desconocido"}
+                 Error al cargar los clientes: {readApiError(error, "Error desconocido")}
                 <p className="text-sm text-gray-500">Asegúrate de tener el rol ROLE_ADMIN.</p>
             </div>
         );

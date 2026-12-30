@@ -1,13 +1,8 @@
-/**
- * Local report/KPI shapes for the ERP Reports center.
- * UI displays service/fixture values — no cross-context Feign from the client.
- */
-
-export const REPORTS_CURRENCY = "PEN" as const;
+/** Contratos de los reportes calculados por el servicio comercial. */
 
 export type ReportMoney = {
   amount: number;
-  currency: typeof REPORTS_CURRENCY;
+  currency: string;
 };
 
 export type ReportsHubSummary = {

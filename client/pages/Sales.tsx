@@ -1,168 +1,184 @@
-import React, { useState, useEffect } from 'react';
-import { SaleService } from '../api/services/saleService'; 
-import { Sale } from '../types/store'; 
-import SaleForm from '../components/forms/SaleForm';
-import { useToast } from '../hooks/use-toast';
-import { format } from 'date-fns';
-import { es } from 'date-fns/locale';
+import { useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { format } from "date-fns";
+import { es } from "date-fns/locale";
+import { Calendar, Clock, DollarSign, Eye } from "lucide-react";
+import { ClientService } from "@/api/services/client";
+import { SaleService, SALES_KEY } from "@/api/services/saleService";
+import {
+  DataTable,
+  DATE_RANGE_FILTERS,
+  labelOptions,
+  masterOptions,
+  nameIndex,
+  type DataTableColumn,
+  type DataTableFilter,
+} from "@/components/data-table";
+import SaleForm from "@/components/forms/SaleForm";
+import { QueryErrorState } from "@/components/QueryErrorState";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { SALE_CURRENCY, SALE_STATUS_BADGE, SALE_STATUS_LABELS } from "@/types/saleList";
+import type { Sale, SaleTypeRef } from "@/types/store";
+import { formatCurrency } from "@/utils/format";
+import { LinkedSaleDetail } from "./sales/LinkedSaleDetail";
+import { useSalesSellers } from "./sales/SalesUi";
 
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
-import { Button } from '../components/ui/button';
-import { Badge } from '../components/ui/badge'; 
-import { Eye, Loader2, DollarSign, Calendar, Clock } from 'lucide-react';
+const LOOKUPS_STALE_MS = 5 * 60 * 1000;
+const SALES_PAGE_KEY = [...SALES_KEY, "page"];
 
-const SalesPage: React.FC = () => {
-    const [sales, setSales] = useState<Sale[]>([]);
-    const [loading, setLoading] = useState(true);
-    const { toast } = useToast();
+const refOptions = (rows: SaleTypeRef[] | undefined) =>
+  (rows ?? []).map((row) => ({ value: row.key, label: row.description }));
 
-    const fetchSales = async () => {
-        setLoading(true);
-        console.log("[SalesPage] Iniciando fetch de ventas...");
-        try {
-            const data = await SaleService.getAll();
-            setSales(data);
-            console.log(`[SalesPage] Fetch exitoso. ${data.length} ventas encontradas.`);
-        } catch (e: any) {
-            console.error("Error fetching sales:", e);
-            if (e.response && e.response.status === 405) {
-                toast({ title: "Error 405", description: "Método no permitido.", variant: "destructive" });
-            } else {
-                toast({ title: "Error", description: "No se pudieron cargar las ventas.", variant: "destructive" });
-            }
-        } finally {
-            setLoading(false);
-        }
-    };
+export default function SalesPage() {
+  const queryClient = useQueryClient();
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: SALES_KEY });
 
-    useEffect(() => {
-        fetchSales();
-    }, []);
+  const clientsQuery = useQuery({ queryKey: ["clients-reference"], queryFn: ClientService.getAll, staleTime: LOOKUPS_STALE_MS });
+  const { access: accessQuery, sellers: sellersQuery } = useSalesSellers();
+  const typesQuery = useQuery({ queryKey: ["sale-types-reference"], queryFn: SaleService.getSaleTypes, staleTime: Infinity });
+  const conditionsQuery = useQuery({
+    queryKey: ["sale-payment-conditions"],
+    queryFn: SaleService.getPaymentConditions,
+    staleTime: Infinity,
+  });
+  const failed = [clientsQuery, accessQuery, sellersQuery, typesQuery, conditionsQuery].filter((query) => query.isError);
 
-    const formatCurrency = (value: number) => {
-        return new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(value);
-    };
+  const clients = useMemo(
+    () => (clientsQuery.data ?? []).map((c) => ({ id: c.id, name: c.fullName, documentNumber: c.documentNumber })),
+    [clientsQuery.data],
+  );
+  const clientNames = useMemo(() => nameIndex(clients), [clients]);
+  const sellerNames = useMemo(() => nameIndex(sellersQuery.data), [sellersQuery.data]);
 
-    const getStatusColor = (status: string) => {
-        switch (status) {
-            case 'COMPLETADA': return 'bg-green-100 text-green-700 hover:bg-green-200';
-            case 'PENDIENTE': return 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200';
-            case 'CANCELADA': return 'bg-red-100 text-red-700 hover:bg-red-200';
-            case 'EMITIDA': return 'bg-blue-100 text-blue-700 hover:bg-blue-200';
-            default: return 'bg-gray-100 text-gray-700 hover:bg-gray-200';
-        }
-    };
+  const clientOf = (sale: Sale) =>
+    sale.clientId ? (clientNames.get(String(sale.clientId)) ?? `Cliente #${sale.clientId}`) : "Anónimo";
+  const sellerOf = (sale: Sale) =>
+    sale.sellerId ? (sellerNames.get(String(sale.sellerId)) ?? `Vendedor #${sale.sellerId}`) : null;
 
-    return (
-        <div className="space-y-6 p-6">
-            <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-2xl font-bold flex items-center">
-                        <DollarSign className="w-6 h-6 mr-2" /> Listado de Transacciones de Venta
-                    </CardTitle>
-                    {}
-                    <SaleForm onSuccess={fetchSales} />
-                </CardHeader>
-                <CardContent>
-                    {loading ? (
-                        <div className="flex justify-center items-center h-40">
-                            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                            <span className="ml-2">Cargando ventas...</span>
-                        </div>
-                    ) : (
-                        sales.length === 0 ? (
-                            <div className="text-center py-10 text-gray-500">
-                                No hay ventas registradas.
-                            </div>
-                        ) : (
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Fecha Emisión</TableHead>
-                                        <TableHead>Tipo</TableHead>
-                                        <TableHead>Cliente</TableHead>
-                                        <TableHead>Condición / Vencimiento</TableHead>
-                                        <TableHead>Total</TableHead>
-                                        <TableHead>Estado</TableHead>
-                                        <TableHead className="text-right">Acciones</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {sales.map((sale) => (
-                                        <TableRow key={sale.id}>
-                                            <TableCell className="font-medium">V-{sale.id}</TableCell>
-                                            <TableCell>
-                                                {format(new Date(sale.saleDate), 'dd/MM/yyyy HH:mm', { locale: es })}
-                                            </TableCell>
-                                            <TableCell>
-                                                <Badge variant="outline">{sale.type}</Badge>
-                                            </TableCell>
-                                            <TableCell>
-                                                {sale.clientId ? `Cliente #${sale.clientId}` : <span className="text-gray-400 italic">Anónimo</span>}
-                                            </TableCell>
+  const columns: DataTableColumn<Sale>[] = [
+    { id: "id", header: "ID", value: (s) => s.id, sortable: true, hideable: false, className: "font-medium", cell: (s) => `V-${s.id}` },
+    {
+      id: "saleDate",
+      header: "Fecha Emisión",
+      value: (s) => s.saleDate,
+      sortable: true,
+      className: "whitespace-nowrap tabular-nums",
+      cell: (s) => format(new Date(s.saleDate), "dd/MM/yyyy HH:mm", { locale: es }),
+    },
+    { id: "type", header: "Tipo", value: (s) => s.type, sortable: true, cell: (s) => <Badge variant="outline">{s.type}</Badge> },
+    {
+      id: "customerId",
+      header: "Cliente",
+      value: clientOf,
+      sortable: true,
+      cell: (s) => (s.clientId ? clientOf(s) : <span className="italic text-muted-foreground">Anónimo</span>),
+    },
+    { id: "sellerId", header: "Vendedor", value: sellerOf, sortable: true, defaultHidden: true },
+    {
+      id: "paymentCondition",
+      header: "Condición",
+      value: (s) => s.paymentCondition,
+      sortable: true,
+      cell: (s) =>
+        s.paymentCondition === "CREDITO" ? (
+          <Badge variant="warning" className="gap-1">
+            <Clock className="h-3 w-3" aria-hidden /> Crédito
+          </Badge>
+        ) : (
+          <Badge variant="success" className="gap-1">
+            <DollarSign className="h-3 w-3" aria-hidden /> Contado
+          </Badge>
+        ),
+    },
+    {
+      id: "dueDate",
+      header: "Vencimiento",
+      value: (s) => s.dueDate,
+      sortable: true,
+      cell: (s) =>
+        s.dueDate ? (
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Calendar className="h-3 w-3" aria-hidden />
+            {format(new Date(s.dueDate), "dd/MM/yyyy")} ({s.creditDays} días)
+          </span>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      id: "totalAmount",
+      header: "Total",
+      value: (s) => s.totalAmount,
+      sortable: true,
+      align: "right",
+      className: "font-bold tabular-nums",
+      cell: (s) => formatCurrency(s.totalAmount, SALE_CURRENCY),
+    },
+    {
+      id: "status",
+      header: "Estado",
+      value: (s) => SALE_STATUS_LABELS[s.status] ?? s.status,
+      sortable: true,
+      cell: (s) => <Badge variant={SALE_STATUS_BADGE[s.status] ?? "neutral"}>{SALE_STATUS_LABELS[s.status] ?? s.status}</Badge>,
+    },
+  ];
 
-                                            {}
-                                            <TableCell>
-                                                <div className="flex flex-col gap-1">
-                                                    {sale.paymentCondition === 'CREDITO' ? (
-                                                        <>
-                                                            <div className="flex items-center text-sm font-semibold text-blue-700">
-                                                                <Clock className="w-3 h-3 mr-1" />
-                                                                Crédito
-                                                            </div>
-                                                            {sale.dueDate && (
-                                                                <div className="text-xs text-gray-500 flex items-center">
-                                                                    <Calendar className="w-3 h-3 mr-1" />
-                                                                    Vence: {format(new Date(sale.dueDate), 'dd/MM/yyyy')}
-                                                                    <span className="ml-1 text-[10px] bg-gray-100 px-1 rounded border border-gray-200">
-                                                                        ({sale.creditDays} días)
-                                                                    </span>
-                                                                </div>
-                                                            )}
-                                                        </>
-                                                    ) : (
-                                                        <div className="flex items-center text-sm font-medium text-green-700">
-                                                            <DollarSign className="w-3 h-3 mr-1" />
-                                                            Contado
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </TableCell>
-                                            
-                                            <TableCell className="font-bold text-base">
-                                                {formatCurrency(sale.totalAmount)}
-                                            </TableCell>
-                                            <TableCell>
-                                                <Badge className={`${getStatusColor(sale.status)} border-0`}>
-                                                    {sale.status}
-                                                </Badge>
-                                            </TableCell>
-                                            
-                                            {}
-                                            <TableCell className="text-right">
-                                                <SaleForm 
-                                                    initialData={sale} 
-                                                    onSuccess={fetchSales}
-                                                    readOnly={true}
-                                                    trigger={
-                                                        <Button variant="ghost" size="icon" title="Ver Detalle / Anular">
-                                                            <Eye className="h-4 w-4 text-gray-500 hover:text-blue-600" />
-                                                        </Button>
-                                                    } 
-                                                />
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        )
-                    )}
-                </CardContent>
-            </Card>
+  const filters: DataTableFilter<Sale>[] = [
+    { key: "status", label: "Estado", options: labelOptions(SALE_STATUS_LABELS) },
+    { key: "type", label: "Tipo", options: refOptions(typesQuery.data) },
+    { key: "paymentCondition", label: "Condición", options: refOptions(conditionsQuery.data) },
+    { key: "customerId", label: "Cliente", options: masterOptions(clients, (c) => c.documentNumber) },
+    { key: "sellerId", label: "Vendedor", options: masterOptions(sellersQuery.data) },
+    ...DATE_RANGE_FILTERS,
+  ];
+
+  return (
+    <div className="space-y-6 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <DollarSign className="h-6 w-6 text-primary" />
+          <h1 className="text-3xl font-bold">Listado de Transacciones de Venta</h1>
         </div>
-    );
-};
+        <SaleForm onSuccess={refresh} />
+      </div>
 
-export default SalesPage;
+      <LinkedSaleDetail onChange={refresh} />
+
+      {failed.length > 0 ? (
+        <QueryErrorState
+          title="No se pudieron cargar los filtros de ventas"
+          error={failed[0].error}
+          retrying={failed.some((query) => query.isFetching)}
+          onRetry={() => failed.forEach((query) => void query.refetch())}
+        />
+      ) : null}
+
+      <DataTable
+        id="sales-registry"
+        mode="server"
+        queryKey={SALES_PAGE_KEY}
+        fetchPage={SaleService.page}
+        columns={columns}
+        rowKey={(s) => s.id}
+        filters={filters}
+        defaultSort="saleDate,desc"
+        searchPlaceholder="Buscar por cliente, número o estado…"
+        exportFileName="ventas"
+        emptyText="No hay ventas que coincidan."
+        rowActions={(sale) => (
+          <SaleForm
+            initialData={sale}
+            onSuccess={refresh}
+            readOnly
+            trigger={
+              <Button variant="ghost" size="icon" title="Ver Detalle / Anular" aria-label={`Ver venta V-${sale.id}`}>
+                <Eye className="h-4 w-4" />
+              </Button>
+            }
+          />
+        )}
+      />
+    </div>
+  );
+}

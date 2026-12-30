@@ -1,3 +1,5 @@
+import { confirmAction } from "@/components/ConfirmDialog";
+import { readApiError } from "@/lib/apiError";
 import React, { useState } from "react";
 import {
   Card,
@@ -18,7 +20,7 @@ import {
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import {
   Table,
   TableBody,
@@ -51,12 +53,6 @@ const Attributes: React.FC = () => {
   const [selectedAttribute, setSelectedAttribute] =
     useState<ProductAttribute | null>(null);
 
-  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
-  const [attributeToDeleteId, setAttributeToDeleteId] = useState<number | null>(
-    null,
-  );
-  const [attributeToDeleteName, setAttributeToDeleteName] =
-    useState<string>("");
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [selectedAttrForSheet, setSelectedAttrForSheet] = useState<{
@@ -76,16 +72,12 @@ const Attributes: React.FC = () => {
   const deleteMutation = useMutation({
     mutationFn: (id: number) => deleteProductAttribute(id),
     onSuccess: () => {
-      toast.success(`Atributo "${attributeToDeleteName}" eliminado.`);
+      toast.success("Atributo dado de baja.");
       queryClient.invalidateQueries({ queryKey: ["product-attributes"] });
-      setIsDeleteConfirmOpen(false);
-      setAttributeToDeleteId(null);
-      setAttributeToDeleteName("");
     },
-    onError: (error: any) => {
+    onError: (error) => {
       const errorMessage =
-        error.response?.data?.message ||
-        "Error al eliminar el atributo. Podría estar en uso.";
+        readApiError(error, "Error al dar de baja el atributo. Podría estar en uso.");
       toast.error(errorMessage);
     },
   });
@@ -104,18 +96,8 @@ const Attributes: React.FC = () => {
     setSelectedAttribute(null);
   };
 
-  const handleConfirmDelete = (attribute: ProductAttribute) => {
-    if (attribute.id) {
-      setAttributeToDeleteId(attribute.id);
-      setAttributeToDeleteName(attribute.name);
-      setIsDeleteConfirmOpen(true);
-    }
-  };
-
-  const handleDeleteExecute = () => {
-    if (attributeToDeleteId) {
-      deleteMutation.mutate(attributeToDeleteId);
-    }
+  const handleConfirmDelete = async (attribute: ProductAttribute) => {
+    if (attribute.id && (await confirmAction({ subject: attribute.name }))) deleteMutation.mutate(attribute.id);
   };
 
   const handleOpenSheet = (attr: ProductAttribute) => {
@@ -127,7 +109,7 @@ const Attributes: React.FC = () => {
 
   if (error) {
     const message =
-      error instanceof Error ? error.message : "Error desconocido.";
+      readApiError(error, "Error desconocido.");
     let errorMessage = `Error al cargar atributos: ${message}`;
     if (message.includes("403")) {
       errorMessage =
@@ -244,6 +226,8 @@ const Attributes: React.FC = () => {
                         <Button
                           variant="ghost"
                           size="icon"
+                          title="Dar de baja"
+                          aria-label="Dar de baja"
                           onClick={() => attr.id && handleConfirmDelete(attr)}
                           className="text-red-600 hover:bg-red-100 dark:text-red-400 dark:hover:bg-gray-700"
                           disabled={deleteMutation.isPending}
@@ -277,43 +261,6 @@ const Attributes: React.FC = () => {
       </Dialog>
 
       {}
-      <Dialog open={isDeleteConfirmOpen} onOpenChange={setIsDeleteConfirmOpen}>
-        <DialogContent className="sm:max-w-md dark:bg-gray-900">
-          <DialogHeader>
-            <DialogTitle className="flex items-center text-red-500">
-              <AlertTriangle className="mr-2 h-5 w-5" /> Confirmar Eliminación
-            </DialogTitle>
-          </DialogHeader>
-          <p className="text-gray-700 dark:text-gray-300 py-4">
-            ¿Estás seguro de que deseas eliminar el atributo **
-            {attributeToDeleteName}**?
-          </p>
-          <DialogFooter className="flex justify-end space-x-2">
-            <Button
-              variant="outline"
-              onClick={() => setIsDeleteConfirmOpen(false)}
-              disabled={deleteMutation.isPending}
-            >
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleDeleteExecute}
-              variant="destructive"
-              className="bg-red-600 hover:bg-red-700"
-              disabled={deleteMutation.isPending}
-            >
-              {deleteMutation.isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin mr-2" />
-              ) : (
-                <Trash2 className="w-4 h-4 mr-2" />
-              )}
-              <span>
-                {deleteMutation.isPending ? "Eliminando..." : "Eliminar"}
-              </span>
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {}
       <AttributeProductsSheet

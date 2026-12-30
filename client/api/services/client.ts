@@ -1,12 +1,15 @@
 import { storeApiBase } from "../apiBases";
 import { httpStore } from '../httpStore';
+import { fetchAllCommercialPages } from "./commercialApi";
 
 const clientsUrl = (suffix = "") => `${storeApiBase()}/customers${suffix}`; 
 
+/** Proyección de lectura del Partner cliente. {@code id} es el que guardan ventas y cobranza. */
 export interface Client {
     id: number;
+    partnerId: number | null;
     auth0Id: string | null;
-    email: string;
+    email: string | null;
     fullName: string;
     documentType: string | null;
     documentNumber: string | null;
@@ -21,19 +24,8 @@ export interface DocumentTypeRef {
 }
 
 export const ClientService = {
-    /**
-     * Obtener todos los clientes externos.
-     * GET /api/auth/clients
-     */
-    getAll: async (): Promise<Client[]> => {
-        const response = await httpStore.get<Client[]>(clientsUrl());
-        return response.data;
-    },
+    getAll: async (): Promise<Client[]> => fetchAllCommercialPages<Client>(clientsUrl()),
     
-    /**
-     * Obtener los tipos de documentos fiscales (DNI, RUC, etc.) desde el backend.
-     * GET /api/auth/clients/document-types
-     */
     getDocumentTypes: async (): Promise<DocumentTypeRef[]> => {
         const response = await httpStore.get<DocumentTypeRef[]>(clientsUrl("/document-types"));
         return response.data;

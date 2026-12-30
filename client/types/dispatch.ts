@@ -40,6 +40,52 @@ export type DispatchGuide = {
   canAssignDelivery: boolean;
   canVoid: boolean;
   lines: DispatchGuideLine[];
+  deliveryOutcome?: string | null;
+  deliveryOutcomeLabel?: string | null;
+  canRecordDeliveryProof?: boolean;
+  deliveryProofs?: DeliveryProof[];
+};
+
+export type DeliveryProof = {
+  id: number;
+  outcome: string;
+  outcomeLabel: string;
+  receiverName: string | null;
+  observations: string | null;
+  failureReason: string | null;
+  failureReasonLabel: string | null;
+  carrierId: number | null;
+  carrierName: string | null;
+  carrierCode: string | null;
+  recordedAt: string;
+};
+
+export type DeliveryOutcomeOption = {
+  key: string;
+  label: string;
+  requiresReceiver: boolean;
+  requiresFailureReason: boolean;
+  closesDelivery: boolean;
+};
+
+export type DeliveryFailureReasonOption = {
+  key: string;
+  label: string;
+  requiresObservations: boolean;
+};
+
+export type DeliveryProofPolicy = {
+  outcomes: DeliveryOutcomeOption[];
+  failureReasons: DeliveryFailureReasonOption[];
+  receiverNameMaxLength: number;
+  observationsMaxLength: number;
+};
+
+export type DeliveryProofPayload = {
+  outcome: string;
+  receiverName?: string | null;
+  observations?: string | null;
+  failureReason?: string | null;
 };
 
 export type DispatchGuidePage = {

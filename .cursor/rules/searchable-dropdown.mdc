@@ -1,0 +1,52 @@
+---
+description: Selector buscable reutilizable del ERP (SearchableDropdown)
+globs: "**/*.{tsx,ts}"
+alwaysApply: false
+---
+
+# SearchableDropdown
+
+Componente canónico: `client/components/ui/searchable-dropdown.tsx`.
+
+## Cuándo usarlo
+
+- Cualquier lista de maestros o catálogo en un formulario: marca, categoría, proveedor, cliente, UoM, almacén, lista de precios, vendedor, sector.
+- Sustituye `<select>` nativo y el `Select` de Radix cuando el usuario debe filtrar por texto.
+
+## Contrato
+
+```tsx
+import {
+  SearchableDropdown,
+  type SearchableOption,
+} from "@/components/ui/searchable-dropdown";
+
+const options: SearchableOption<number>[] = rows.map((row) => ({
+  value: row.id,
+  label: row.name,
+  keywords: row.code, // opcional: RUC, SKU, abreviatura
+}));
+
+<SearchableDropdown
+  options={options}
+  value={form.brandId}
+  onValueChange={(value) => setField("brandId", value === "" ? "" : Number(value))}
+  placeholder="Buscar marca…"
+  searchPlaceholder="Nombre de marca"
+  emptyText="No hay marcas que coincidan."
+/>
+```
+
+## Estilo
+
+- Trigger: `Button variant="outline"` `h-10`, texto truncado, chevron muted.
+- Panel: ancho del trigger, `border-border` `bg-popover`, sin animación decorativa.
+- Ítem seleccionado: check `text-primary`. Vacío: `text-muted-foreground`.
+- Color solo con tokens (`bg-card`, `border-input`, `text-muted-foreground`); no hex sueltos.
+- Emparejar con `Label` (`space-y-2`) como el resto de campos del formulario.
+
+## No hacer
+
+- No reinventar otro combobox en la página.
+- No usar `<select>` para maestros largos.
+- No hardcodear opciones de negocio en el componente; salen del caso de uso / API.

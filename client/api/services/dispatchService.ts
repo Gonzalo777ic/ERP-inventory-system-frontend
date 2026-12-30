@@ -1,4 +1,4 @@
-import axios from "axios";
+import { parseApiError } from "@/lib/apiError";
 import { storeApiBase } from "../apiBases";
 import { httpStore } from "../httpStore";
 
@@ -76,18 +76,11 @@ function dispatchUrl(suffix = ""): string {
 }
 
 export function isIgnoredLocationError(error: unknown): boolean {
-  if (!axios.isAxiosError(error)) return false;
-  const code = error.response?.data?.code;
+  const { code } = parseApiError(error, "");
   return code === LOCATION_TOO_SOON || code === ROUTE_NOT_IN_PROGRESS;
 }
 
-export function dispatchErrorMessage(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const message = error.response?.data?.message;
-    if (typeof message === "string" && message.trim() !== "") return message;
-  }
-  return fallback;
-}
+export { readApiError as dispatchErrorMessage } from "@/lib/apiError";
 
 export const dispatchService = {
   async policy(): Promise<TrackingPolicy> {

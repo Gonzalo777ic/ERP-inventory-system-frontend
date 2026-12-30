@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Loader2, Search, Truck } from "lucide-react";
-import toast from "react-hot-toast";
+import { ClipboardCheck, Eye, FileText, Loader2, Search, Truck } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
 import {
   DispatchGuideService,
   dispatchErrorMessage,
@@ -28,6 +28,9 @@ import {
 } from "@/components/ui/table";
 import type { DispatchGuide, DispatchGuideQuery } from "@/types/dispatch";
 import { DeliveryAssignDialog } from "./dispatch/DeliveryAssignDialog";
+import { DeliveryProofDialog } from "./dispatch/DeliveryProofDialog";
+import { DeliveryOutcomeBadge } from "./dispatch/DeliveryProofHistory";
+import { ShippingGuideDetailDialog } from "./dispatch/ShippingGuideDetailDialog";
 import {
   ASSIGNMENT_BADGE,
   assigneeLabel,
@@ -44,6 +47,8 @@ export default function Deliveries() {
   const [assignment, setAssignment] = useState(ALL_ASSIGNMENTS);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<DispatchGuide | null>(null);
+  const [proofGuide, setProofGuide] = useState<DispatchGuide | null>(null);
+  const [detailId, setDetailId] = useState<number | null>(null);
 
   const listQuery: DispatchGuideQuery = {
     assignable: true,
@@ -85,7 +90,7 @@ export default function Deliveries() {
             <h1 className="text-3xl font-bold">Asignación de delivery</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Guías ya emitidas. Elija un transportista vigente para la entrega.
+            Guías ya emitidas. Elija un transportista vigente y registre la constancia de entrega.
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
@@ -153,7 +158,8 @@ export default function Deliveries() {
                 <TableHead>Repartidor</TableHead>
                 <TableHead>Medio</TableHead>
                 <TableHead>Asignación</TableHead>
-                <TableHead className="w-[140px]" />
+                <TableHead>Entrega</TableHead>
+                <TableHead className="w-[260px]" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -170,13 +176,39 @@ export default function Deliveries() {
                       {guide.assignmentStatusLabel}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-right">
-                    {guide.canAssignDelivery ? (
-                      <Button variant="outline" size="sm" onClick={() => setSelected(guide)}>
-                        <Truck className="h-4 w-4" />
-                        Asignar
-                      </Button>
-                    ) : null}
+                  <TableCell>
+                    {guide.deliveryOutcome ? (
+                      <DeliveryOutcomeBadge guide={guide} />
+                    ) : (
+                      <span className="text-muted-foreground">Sin constancia</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center justify-end gap-2">
+                      {guide.deliveryOutcome ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title="Ver constancias"
+                          aria-label={`Ver constancias de ${documentLabel(guide)}`}
+                          onClick={() => setDetailId(guide.id)}
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                      ) : null}
+                      {guide.canRecordDeliveryProof ? (
+                        <Button variant="outline" size="sm" onClick={() => setProofGuide(guide)}>
+                          <ClipboardCheck className="h-4 w-4" />
+                          Constancia
+                        </Button>
+                      ) : null}
+                      {guide.canAssignDelivery ? (
+                        <Button variant="outline" size="sm" onClick={() => setSelected(guide)}>
+                          <Truck className="h-4 w-4" />
+                          Asignar
+                        </Button>
+                      ) : null}
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -205,6 +237,8 @@ export default function Deliveries() {
         onClose={() => setSelected(null)}
         onAssign={(guideId, payload) => assignDelivery.mutate({ id: guideId, payload })}
       />
+      <DeliveryProofDialog guide={proofGuide} onClose={() => setProofGuide(null)} />
+      <ShippingGuideDetailDialog guideId={detailId} onClose={() => setDetailId(null)} />
     </div>
   );
 }

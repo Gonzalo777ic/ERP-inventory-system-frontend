@@ -1,3 +1,4 @@
+import { idempotentConfig } from "@/lib/idempotency";
 import { storeApiBase } from "../apiBases";
 import { httpStore } from "../httpStore";
 import { Collection, CollectionPayload } from "../../types/inventory/collections";
@@ -19,13 +20,14 @@ export const CollectionService = {
   },
 
 
-  create: async (data: CollectionPayload): Promise<Collection> => {
-    const response = await httpStore.post<Collection>(collectionsUrl(), data);
+  create: async (data: CollectionPayload, idempotencyKey?: string): Promise<Collection> => {
+    const response = await httpStore.post<Collection>(collectionsUrl(), data, idempotentConfig(idempotencyKey));
     return response.data;
   },
   
 
-  delete: async (id: number): Promise<void> => {
-    await httpStore.delete(`${collectionsUrl()}/${id}`);
+  cancel: async (id: number): Promise<Collection> => {
+    const response = await httpStore.post<Collection>(collectionsUrl(`/${id}/cancel`));
+    return response.data;
   }
 };

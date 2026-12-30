@@ -1,11 +1,14 @@
+import { useActiveCompanyStore } from "@/store/activeCompany";
 import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Loader2, Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { Loader2, Plus } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
+import { readApiError } from "@/lib/apiError";
 import { LegalEntityService } from "@/api/services/legalEntityService";
 import { getProducts } from "@/api/services/products";
 import { StockOpsService } from "@/api/services/stockOpsService";
 import { getAllWarehouses } from "@/api/services/warehouse";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,13 +30,13 @@ import {
   type CreatePickingPayload,
   type OperationType,
 } from "@/types/inventory/stockOps";
-
-type DraftLine = {
-  key: string;
-  productId: number | "";
-  quantity: string;
-  lotNumber: string;
-};
+import {
+  newPickingLine,
+  PickingLineEditor,
+  toPickingLine,
+  usesFefo,
+  type PickingDraftLine,
+} from "./PickingLineEditor";
 
 const CODE_PREFIX = "PICK";
 
@@ -51,7 +54,8 @@ export function PickingCreateDialog({
   onClose: () => void;
   onCreated: () => void;
 }) {
-  const [companyId, setCompanyId] = useState<number | "">("");
+  const activeCompanyId = useActiveCompanyStore((state) => state.companyId);
+  const [companyId, setCompanyId] = useState<number | "">(activeCompanyId ?? "");
   const [code, setCode] = useState(nextCode);
   const [operationType, setOperationType] = useState<OperationType>("DELIVERY");
   const [sourceWarehouseId, setSourceWarehouseId] = useState<number | "">("");
@@ -59,9 +63,7 @@ export function PickingCreateDialog({
     number | ""
   >("");
   const [notes, setNotes] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([
-    { key: crypto.randomUUID(), productId: "", quantity: "1", lotNumber: "" },
-  ]);
+  const [lines, setLines] = useState<PickingDraftLine[]>(() => [newPickingLine()]);
 
   const entitiesQuery = useQuery({
     queryKey: ["legal-entities"],
@@ -78,6 +80,10 @@ export function PickingCreateDialog({
     queryFn: getProducts,
     enabled: open,
   });
+
+  const failedCatalogs = [entitiesQuery, warehousesQuery, productsQuery].filter(
+    (query) => query.isError,
+  );
 
   const entityOptions = useMemo<SearchableOption<number>[]>(
     () =>
@@ -114,12 +120,7 @@ export function PickingCreateDialog({
   );
 
   const needsDestination = operationType === "INTERNAL_TRANSFER";
-  const needsLot =
-    operationType === "RECEIPT" ||
-    operationType === "DELIVERY" ||
-    operationType === "INTERNAL_TRANSFER" ||
-    operationType === "SCRAP" ||
-    operationType === "ADJUSTMENT";
+  const needsLot = !usesFefo(operationType);
 
   const createMutation = useMutation({
     mutationFn: (payload: CreatePickingPayload) =>
@@ -131,9 +132,7 @@ export function PickingCreateDialog({
       resetForm();
     },
     onError: (error: unknown) => {
-      toast.error(
-        error instanceof Error ? error.message : "No se pudo crear el picking.",
-      );
+      toast.error(readApiError(error, "No se pudo crear el picking."));
     },
   });
 
@@ -144,14 +143,12 @@ export function PickingCreateDialog({
     setSourceWarehouseId("");
     setDestinationWarehouseId("");
     setNotes("");
-    setLines([
-      { key: crypto.randomUUID(), productId: "", quantity: "1", lotNumber: "" },
-    ]);
+    setLines([newPickingLine()]);
   };
 
   const submit = () => {
     const resolvedCompany =
-      companyId || entitiesQuery.data?.[0]?.id || "";
+      activeCompanyId || companyId || entitiesQuery.data?.[0]?.id || "";
     if (!resolvedCompany || !sourceWarehouseId || !code.trim()) {
       toast.error("Empresa, código y almacén origen son obligatorios.");
       return;
@@ -161,11 +158,7 @@ export function PickingCreateDialog({
       return;
     }
     const prepared = lines
-      .map((line) => ({
-        productId: line.productId === "" ? 0 : Number(line.productId),
-        quantity: Number(line.quantity),
-        lotNumber: line.lotNumber.trim() || null,
-      }))
+      .map((line) => toPickingLine(line, operationType))
       .filter((line) => line.productId > 0 && line.quantity > 0);
     if (prepared.length === 0) {
       toast.error("Agrega al menos una línea con producto y cantidad.");
@@ -201,11 +194,20 @@ export function PickingCreateDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          {failedCatalogs.length > 0 ? (
+            <QueryErrorState
+              title="No se pudieron cargar los catálogos"
+              error={failedCatalogs[0].error}
+              retrying={failedCatalogs.some((query) => query.isFetching)}
+              onRetry={() => failedCatalogs.forEach((query) => void query.refetch())}
+            />
+          ) : null}
           <div className="grid gap-4 md:grid-cols-2">
             <Field label="Empresa">
               <SearchableDropdown
                 options={entityOptions}
-                value={companyId || entitiesQuery.data?.[0]?.id || ""}
+                value={activeCompanyId || companyId || entitiesQuery.data?.[0]?.id || ""}
+                disabled={activeCompanyId != null}
                 onValueChange={(value) =>
                   setCompanyId(value === "" ? "" : Number(value))
                 }
@@ -219,9 +221,10 @@ export function PickingCreateDialog({
               <SearchableDropdown
                 options={operationOptions}
                 value={operationType}
-                onValueChange={(value) =>
-                  setOperationType((value || "DELIVERY") as OperationType)
-                }
+                onValueChange={(value) => {
+                  setOperationType((value || "DELIVERY") as OperationType);
+                  setLines((current) => current.map((line) => ({ ...line, destinationLocationId: "" })));
+                }}
                 placeholder="Tipo"
               />
             </Field>
@@ -229,9 +232,16 @@ export function PickingCreateDialog({
               <SearchableDropdown
                 options={warehouseOptions}
                 value={sourceWarehouseId}
-                onValueChange={(value) =>
-                  setSourceWarehouseId(value === "" ? "" : Number(value))
-                }
+                onValueChange={(value) => {
+                  setSourceWarehouseId(value === "" ? "" : Number(value));
+                  setLines((current) =>
+                    current.map((line) => ({
+                      ...line,
+                      sourceLocationId: "",
+                      destinationLocationId: needsDestination ? line.destinationLocationId : "",
+                    })),
+                  );
+                }}
                 placeholder="Origen"
               />
             </Field>
@@ -240,9 +250,10 @@ export function PickingCreateDialog({
                 <SearchableDropdown
                   options={warehouseOptions}
                   value={destinationWarehouseId}
-                  onValueChange={(value) =>
-                    setDestinationWarehouseId(value === "" ? "" : Number(value))
-                  }
+                  onValueChange={(value) => {
+                    setDestinationWarehouseId(value === "" ? "" : Number(value));
+                    setLines((current) => current.map((line) => ({ ...line, destinationLocationId: "" })));
+                  }}
                   placeholder="Destino"
                 />
               </Field>
@@ -264,96 +275,26 @@ export function PickingCreateDialog({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() =>
-                  setLines((current) => [
-                    ...current,
-                    {
-                      key: crypto.randomUUID(),
-                      productId: "",
-                      quantity: "1",
-                      lotNumber: "",
-                    },
-                  ])
-                }
+                onClick={() => setLines((current) => [...current, newPickingLine()])}
               >
                 <Plus className="h-4 w-4" />
                 Línea
               </Button>
             </div>
             {lines.map((line) => (
-              <div
+              <PickingLineEditor
                 key={line.key}
-                className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-12"
-              >
-                <div className="md:col-span-5">
-                  <Label>Producto</Label>
-                  <SearchableDropdown
-                    options={productOptions}
-                    value={line.productId}
-                    onValueChange={(value) =>
-                      setLines((current) =>
-                        current.map((row) =>
-                          row.key === line.key
-                            ? {
-                                ...row,
-                                productId: value === "" ? "" : Number(value),
-                              }
-                            : row,
-                        ),
-                      )
-                    }
-                    placeholder="SKU o nombre"
-                  />
-                </div>
-                <div className="md:col-span-2">
-                  <Label>Cantidad</Label>
-                  <Input
-                    type="number"
-                    min="1"
-                    value={line.quantity}
-                    onChange={(event) =>
-                      setLines((current) =>
-                        current.map((row) =>
-                          row.key === line.key
-                            ? { ...row, quantity: event.target.value }
-                            : row,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-                <div className="md:col-span-4">
-                  <Label>Lote</Label>
-                  <Input
-                    value={line.lotNumber}
-                    onChange={(event) =>
-                      setLines((current) =>
-                        current.map((row) =>
-                          row.key === line.key
-                            ? { ...row, lotNumber: event.target.value }
-                            : row,
-                        ),
-                      )
-                    }
-                    placeholder={needsLot ? "Obligatorio" : "Opcional"}
-                  />
-                </div>
-                <div className="flex items-end md:col-span-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    disabled={lines.length === 1}
-                    onClick={() =>
-                      setLines((current) =>
-                        current.filter((row) => row.key !== line.key),
-                      )
-                    }
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
+                line={line}
+                operationType={operationType}
+                sourceWarehouseId={sourceWarehouseId}
+                destinationWarehouseId={destinationWarehouseId}
+                productOptions={productOptions}
+                removable={lines.length > 1}
+                onChange={(change) =>
+                  setLines((current) => current.map((row) => (row.key === line.key ? { ...row, ...change } : row)))
+                }
+                onRemove={() => setLines((current) => current.filter((row) => row.key !== line.key))}
+              />
             ))}
           </div>
         </div>

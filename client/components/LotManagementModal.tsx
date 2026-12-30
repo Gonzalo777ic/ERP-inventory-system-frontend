@@ -1,3 +1,5 @@
+import { confirmDiscardChanges } from "@/hooks/useUnsavedChanges";
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
@@ -59,9 +61,9 @@ const LotManagementModal: React.FC<LotManagementModalProps> = ({ productId, prod
         setShowAddForm(true);
     };
 
-    const handleDelete = (itemId: number) => {
+    const handleDelete = async (itemId: number) => {
 
-        if (window.confirm('¿Estás seguro de que quieres eliminar este lote? Esta acción es irreversible.')) {
+        if (await confirmAction({ subject: "Lote" })) {
 
             setDeletingId(itemId);
 
@@ -70,7 +72,6 @@ const LotManagementModal: React.FC<LotManagementModalProps> = ({ productId, prod
 
             setTimeout(() => {
 
-                console.log(`Simulando eliminación del lote: ${itemId}`);
                 setDeletingId(null);
                 handleFormSuccess();
             }, 500);
@@ -91,7 +92,7 @@ const LotManagementModal: React.FC<LotManagementModalProps> = ({ productId, prod
     if (showAddForm) {
         return (
             <div className="space-y-4">
-                <Button variant="outline" onClick={() => setShowAddForm(false)} className="mb-4">
+                <Button variant="outline" onClick={() => void confirmDiscardChanges().then((ok) => ok && setShowAddForm(false))} className="mb-4">
                     ← Volver a la Lista de Lotes
                 </Button>
                 <h3 className="text-xl font-semibold">{editingItem ? 'Editar Lote' : 'Añadir Nuevo Lote'} a: {productName}</h3>
@@ -145,7 +146,7 @@ const LotManagementModal: React.FC<LotManagementModalProps> = ({ productId, prod
                                     <Button size="sm" variant="ghost" onClick={() => handleOpenEdit(item)}>
                                         <Pencil className="h-4 w-4" />
                                     </Button>
-                                    <Button size="sm" variant="destructive" onClick={() => handleDelete(item.id)}>
+                                    <Button size="sm" variant="destructive" title="Dar de baja" aria-label="Dar de baja lote" onClick={() => handleDelete(item.id)}>
                                         <Trash2 className="h-4 w-4" />
                                     </Button>
                                 </TableCell>

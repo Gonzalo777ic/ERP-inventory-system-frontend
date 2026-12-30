@@ -1,10 +1,12 @@
+import { confirmAction } from "@/components/ConfirmDialog";
+import { readApiError } from "@/lib/apiError";
 import React, { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card';
 import { Search, Loader2, PlusCircle, Pencil, Trash2, Scale } from 'lucide-react';
 import { Input } from '../components/ui/input';
 import { Button } from '../components/ui/button';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'; 
-import { toast } from 'sonner';
+import { toast } from "@/hooks/use-toast";
 import { 
     Table, TableBody, TableCell, TableHead, TableHeader, TableRow 
 } from '../components/ui/table';
@@ -21,9 +23,6 @@ const UOM: React.FC = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [selectedUOM, setSelectedUOM] = useState<UnitOfMeasure | null>(null);
-    const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
-    const [uomToDeleteId, setUomToDeleteId] = useState<number | null>(null);
-    const [uomToDeleteName, setUomToDeleteName] = useState<string>('');
 
 
     const { 
@@ -39,14 +38,11 @@ const UOM: React.FC = () => {
     const deleteMutation = useMutation({
         mutationFn: (id: number) => deleteUnitOfMeasure(id),
         onSuccess: () => {
-            toast.success(`Unidad de medida "${uomToDeleteName}" eliminada.`);
+            toast.success("Unidad de medida dada de baja.");
             queryClient.invalidateQueries({ queryKey: ['unitsOfMeasure'] });
-            setIsDeleteConfirmOpen(false);
-            setUomToDeleteId(null);
-            setUomToDeleteName('');
         },
-        onError: (error: any) => {
-            const errorMessage = error.response?.data?.message || "Error al eliminar la unidad. Podría estar en uso.";
+        onError: (error) => {
+            const errorMessage = readApiError(error, "Error al dar de baja la unidad. Podría estar en uso.");
             toast.error(errorMessage);
         }
     });
@@ -70,22 +66,12 @@ const UOM: React.FC = () => {
     };
 
 
-    const handleConfirmDelete = (uom: UnitOfMeasure) => {
-        if (uom.id) {
-            setUomToDeleteId(uom.id);
-            setUomToDeleteName(uom.name);
-            setIsDeleteConfirmOpen(true);
-        }
-    };
-
-    const handleDeleteExecute = () => {
-        if (uomToDeleteId) {
-            deleteMutation.mutate(uomToDeleteId);
-        }
+    const handleConfirmDelete = async (uom: UnitOfMeasure) => {
+      if (uom.id && (await confirmAction({ subject: uom.name }))) deleteMutation.mutate(uom.id);
     };
 
     if (error) {
-        const message = error instanceof Error ? error.message : "Error desconocido.";
+        const message = readApiError(error, "Error desconocido.");
         let errorMessage = `Error al cargar unidades de medida: ${message}`;
         if (message.includes('403')) {
             errorMessage = "Acceso Denegado (403): No tienes permiso para ver las unidades de medida.";
@@ -176,6 +162,8 @@ const UOM: React.FC = () => {
                                                 <Button 
                                                     variant="ghost" 
                                                     size="icon"
+                                                    title="Dar de baja"
+                                                    aria-label="Dar de baja"
                                                     onClick={() => uom.id && handleConfirmDelete(uom)}
                                                     className="text-red-600 hover:bg-red-100 dark:text-red-400 dark:hover:bg-gray-700"
                                                     disabled={deleteMutation.isPending}
@@ -209,34 +197,6 @@ const UOM: React.FC = () => {
             </Dialog>
 
             {}
-            <Dialog open={isDeleteConfirmOpen} onOpenChange={setIsDeleteConfirmOpen}>
-                <DialogContent className="sm:max-w-md dark:bg-gray-900">
-                    <DialogHeader>
-                        <DialogTitle className="text-xl font-bold text-red-600 dark:text-red-400">Confirmar Eliminación</DialogTitle>
-                    </DialogHeader>
-                    <p className="text-gray-700 dark:text-gray-300 py-4">
-                        ¿Estás seguro de que deseas eliminar la unidad **{uomToDeleteName}**? Esta acción es irreversible y podría fallar si la unidad está asociada a un producto.
-                    </p>
-                    <DialogFooter className="flex justify-between">
-                        <Button 
-                            variant="outline"
-                            onClick={() => setIsDeleteConfirmOpen(false)}
-                            disabled={deleteMutation.isPending}
-                        >
-                            Cancelar
-                        </Button>
-                        <Button
-                            onClick={handleDeleteExecute}
-                            variant="destructive"
-                            className="bg-red-600 hover:bg-red-700"
-                            disabled={deleteMutation.isPending}
-                        >
-                            {deleteMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Trash2 className="w-4 h-4 mr-2" />}
-                            <span>{deleteMutation.isPending ? 'Eliminando...' : 'Eliminar'}</span>
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
         </div>
     );
 };

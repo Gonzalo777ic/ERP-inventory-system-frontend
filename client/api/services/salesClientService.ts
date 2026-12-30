@@ -1,4 +1,3 @@
-import axios from "axios";
 import { storeApiBase } from "../apiBases";
 import { httpStore } from "../httpStore";
 
@@ -61,51 +60,12 @@ export interface CodeLabel {
   label: string;
 }
 
-export function readSalesClientError(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const data = error.response?.data;
-    if (typeof data === "string" && data.trim()) return data;
-    if (data && typeof data === "object" && "message" in data) {
-      const message = (data as { message?: unknown }).message;
-      if (typeof message === "string" && message.trim()) return message;
-    }
-  }
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
-}
+export { readApiError as readSalesClientError } from "@/lib/apiError";
 
+/** Proyección heredada de clientes; manufactura conserva estos ids. */
 export const SalesClientService = {
   list: async (): Promise<SalesClient[]> => {
     const response = await httpStore.get<SalesClient[]>(clientsUrl());
-    return response.data;
-  },
-
-  get: async (id: number): Promise<SalesClient> => {
-    const response = await httpStore.get<SalesClient>(clientsUrl(`/${id}`));
-    return response.data;
-  },
-
-  create: async (payload: SalesClientWrite): Promise<SalesClient> => {
-    const response = await httpStore.post<SalesClient>(clientsUrl(), payload);
-    return response.data;
-  },
-
-  update: async (id: number, payload: SalesClientWrite): Promise<SalesClient> => {
-    const response = await httpStore.put<SalesClient>(clientsUrl(`/${id}`), payload);
-    return response.data;
-  },
-
-  retire: async (id: number): Promise<void> => {
-    await httpStore.post(clientsUrl(`/${id}/retire`));
-  },
-
-  orderTypes: async (): Promise<CodeLabel[]> => {
-    const response = await httpStore.get<CodeLabel[]>(clientsUrl("/order-types"));
-    return response.data;
-  },
-
-  commerceMethods: async (): Promise<CodeLabel[]> => {
-    const response = await httpStore.get<CodeLabel[]>(clientsUrl("/commerce-methods"));
     return response.data;
   },
 };

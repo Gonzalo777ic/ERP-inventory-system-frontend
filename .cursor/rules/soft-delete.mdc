@@ -1,0 +1,35 @@
+---
+description: Ningún registro se borra físicamente; la baja es lógica o un contra-asiento
+alwaysApply: true
+---
+
+# Baja lógica, nunca delete físico
+
+No existe borrado físico de filas de negocio. Prohibido `delete`, `deleteById`, `deleteAll`, `repository.delete`, `TRUNCATE` y un `DELETE` HTTP que ejecute un `DELETE` SQL.
+
+## Maestros
+
+Producto, cliente, proveedor, almacén, usuario de negocio, promoción, impuesto, anuncio y horario:
+
+- Columnas `deletedAt` (instantáneo, nulo si está vigente) y `deletedBy`.
+- La consulta por defecto excluye `deletedAt IS NULL` (`@SQLRestriction` o especificación). Un caso de uso de auditoría puede pedir los dados de baja.
+- La operación se llama dar de baja o archivar. La UI dice «Dar de baja», no «Eliminar», y advierte que el histórico se conserva.
+- La unicidad de un código (SKU, documento) es un índice parcial `WHERE deleted_at IS NULL`, para poder reutilizar el código tras la baja.
+- Dar de baja un agregado marca la raíz. Los hijos no se borran en cascada física.
+
+## Libros
+
+Movimiento de inventario, asiento, cuota, cobro, venta, orden y devolución no se ocultan.
+
+- No llevan baja lógica que los saque del libro.
+- La anulación crea un documento o estado de reverso dentro del agregado (contra-asiento, movimiento compensatorio, estado `CANCELADA`).
+- Las líneas del libro siguen consultables.
+
+```java
+// Mal
+productRepository.deleteById(id);
+
+// Bien
+product.retire(actor, clock.instant());
+productRepository.save(product);
+```

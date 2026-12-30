@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -6,10 +6,25 @@ import {
   Ban,
   ClipboardList,
   Loader2,
+  Plus,
   Search,
 } from "lucide-react";
-import toast from "react-hot-toast";
-import { StockOpsService } from "../api/services/stockOpsService";
+import { toast } from "@/hooks/use-toast";
+import { readApiError } from "@/lib/apiError";
+import {
+  filterCycleCounts,
+  labelCycleCount,
+  StockOpsService,
+} from "../api/services/stockOpsService";
+import {
+  InventoryLabelsNotice,
+  useInventoryLabels,
+} from "../components/inventory/InventoryLabelsNotice";
+import { CycleCountCreateDialog } from "../components/inventory/CycleCountCreateDialog";
+import { CycleCountDetailPanel } from "../components/inventory/CycleCountDetailPanel";
+import { formatCycleCountInstant } from "../components/inventory/cycleCountFormat";
+import { STOCK_ADJUSTMENT_ENTRY_POINTS } from "../components/inventory/stockAdjustmentEntryPoints";
+import { QueryErrorState } from "../components/QueryErrorState";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -24,6 +39,7 @@ import {
 import {
   CYCLE_COUNT_STATUS_BADGE,
   CYCLE_COUNT_STATUS_LABELS,
+  OPEN_CYCLE_COUNT_STATUSES,
   type CycleCountResponse,
   type CycleCountStatus,
   type StockAdjustmentEntryPoint,
@@ -31,25 +47,8 @@ import {
 
 type StatusFilter = CycleCountStatus | "OPEN" | "ALL";
 
-function formatInstant(iso: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("es-PE", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 function canCancel(status: CycleCountStatus): boolean {
-  return status === "DRAFT" || status === "IN_PROGRESS";
-}
-
-function formatSignedQty(value: number | null): string {
-  if (value === null) return "—";
-  if (value > 0) return `+${value}`;
-  return String(value);
+  return OPEN_CYCLE_COUNT_STATUSES.includes(status);
 }
 
 export default function StockAdjustments() {
@@ -58,28 +57,41 @@ export default function StockAdjustments() {
   const [selected, setSelected] = useState<CycleCountResponse | null>(null);
   const [pendingCancel, setPendingCancel] =
     useState<CycleCountResponse | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const queryClient = useQueryClient();
 
-  const entryPointsQuery = useQuery({
-    queryKey: ["stock-adjustment-entry-points"],
-    queryFn: () => StockOpsService.listAdjustmentEntryPoints(),
-    staleTime: 60_000,
-  });
+  const handleUpdated = (updated: CycleCountResponse) => {
+    setSelected(updated);
+    queryClient.setQueryData<CycleCountResponse[]>(["stock-cycle-counts"], (prev) =>
+      prev
+        ? prev.some((row) => row.id === updated.id)
+          ? prev.map((row) => (row.id === updated.id ? updated : row))
+          : [updated, ...prev]
+        : prev,
+    );
+    queryClient.invalidateQueries({ queryKey: ["stock-cycle-counts"] });
+    if (updated.status !== "IN_PROGRESS") {
+      queryClient.invalidateQueries({ queryKey: ["stock-dashboard"] });
+    }
+  };
+
+  const catalog = useInventoryLabels();
 
   const countsQuery = useQuery({
-    queryKey: [
-      "stock-cycle-counts",
-      statusFilter === "ALL" ? undefined : statusFilter,
-      search,
-    ],
-    queryFn: () =>
-      StockOpsService.listCycleCounts({
-        search: search || undefined,
-        status: statusFilter === "ALL" ? undefined : statusFilter,
-      }),
+    queryKey: ["stock-cycle-counts"],
+    queryFn: () => StockOpsService.listCycleCounts(),
     staleTime: 15_000,
   });
+
+  const rows = useMemo(
+    () =>
+      filterCycleCounts(
+        (countsQuery.data ?? []).map((count) => labelCycleCount(count, catalog.labels)),
+        { search, status: statusFilter === "ALL" ? undefined : statusFilter },
+      ),
+    [countsQuery.data, catalog.labels, search, statusFilter],
+  );
 
   const cancelMutation = useMutation({
     mutationFn: (id: number) => StockOpsService.cancelCycleCount(id),
@@ -91,7 +103,7 @@ export default function StockAdjustments() {
       queryClient.invalidateQueries({ queryKey: ["stock-dashboard"] });
     },
     onError: (err: Error) => {
-      toast.error(err.message || "No se pudo anular el conteo");
+      toast.error(readApiError(err, "No se pudo anular el conteo"));
     },
   });
 
@@ -109,12 +121,18 @@ export default function StockAdjustments() {
             cantidades del API.
           </p>
         </div>
-        <Button asChild variant="outline" className="gap-2">
-          <Link to="/stock">
-            <ArrowLeft className="h-4 w-4" />
-            Tablero de stock
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-4">
+          <Button asChild variant="outline" className="gap-2">
+            <Link to="/stock">
+              <ArrowLeft className="h-4 w-4" />
+              Tablero de stock
+            </Link>
+          </Button>
+          <Button className="gap-2 shadow-md" onClick={() => setCreateOpen(true)}>
+            <Plus className="h-5 w-5" />
+            Nuevo conteo
+          </Button>
+        </div>
       </div>
 
       <section className="space-y-3">
@@ -122,19 +140,14 @@ export default function StockAdjustments() {
           <ClipboardList className="h-6 w-6 text-primary" />
           Puntos de entrada
         </h2>
-        {entryPointsQuery.isLoading ? (
-          <div className="flex items-center py-8 text-muted-foreground">
-            <Loader2 className="h-8 w-8 animate-spin" />
-            <span className="ml-3">Cargando entradas…</span>
-          </div>
-        ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {(entryPointsQuery.data ?? []).map((entry) => (
-              <EntryPointCard key={entry.id} entry={entry} />
-            ))}
-          </ul>
-        )}
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {STOCK_ADJUSTMENT_ENTRY_POINTS.map((entry) => (
+            <EntryPointCard key={entry.id} entry={entry} />
+          ))}
+        </ul>
       </section>
+
+      <InventoryLabelsNotice source={catalog} />
 
       <section
         id="cycle-counts"
@@ -159,6 +172,7 @@ export default function StockAdjustments() {
             [
               ["OPEN", "Abiertos"],
               ["ALL", "Todos"],
+              ["DRAFT", "Borrador"],
               ["IN_PROGRESS", "En curso"],
               ["DONE", "Hecho"],
               ["CANCELLED", "Anulado"],
@@ -181,13 +195,13 @@ export default function StockAdjustments() {
             <span className="ml-3">Cargando conteos…</span>
           </div>
         ) : countsQuery.isError ? (
-          <p className="p-6 font-semibold text-destructive">
-            Error:{" "}
-            {countsQuery.error instanceof Error
-              ? countsQuery.error.message
-              : "desconocido"}
-          </p>
-        ) : (countsQuery.data ?? []).length === 0 ? (
+          <QueryErrorState
+            title="No se pudieron cargar los conteos"
+            error={countsQuery.error}
+            retrying={countsQuery.isFetching}
+            onRetry={() => void countsQuery.refetch()}
+          />
+        ) : rows.length === 0 ? (
           <p className="text-center py-10 text-muted-foreground">
             No hay conteos para mostrar.
           </p>
@@ -196,7 +210,7 @@ export default function StockAdjustments() {
             <TableHeader className="bg-muted">
               <TableRow>
                 <TableHead>Documento</TableHead>
-                <TableHead>Almacén / ubicación</TableHead>
+                <TableHead>Almacén</TableHead>
                 <TableHead>Estado</TableHead>
                 <TableHead className="text-right">Líneas</TableHead>
                 <TableHead className="text-right">Con diferencia</TableHead>
@@ -205,14 +219,14 @@ export default function StockAdjustments() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(countsQuery.data ?? []).map((count) => (
+              {rows.map((count) => (
                 <TableRow
                   key={count.id}
                   className="transition-colors duration-150"
                 >
                   <TableCell className="font-medium">{count.name}</TableCell>
                   <TableCell className="text-sm">
-                    {count.warehouseCode} · {count.locationCode}
+                    {count.warehouseCode}
                   </TableCell>
                   <TableCell>
                     <Badge variant={CYCLE_COUNT_STATUS_BADGE[count.status]}>
@@ -226,7 +240,7 @@ export default function StockAdjustments() {
                     {count.varianceLineCount}
                   </TableCell>
                   <TableCell className="text-sm">
-                    {formatInstant(count.createdAt)}
+                    {formatCycleCountInstant(count.createdAt)}
                   </TableCell>
                   <TableCell className="text-center">
                     <div className="flex justify-center gap-2">
@@ -259,11 +273,19 @@ export default function StockAdjustments() {
 
       {selected ? (
         <CycleCountDetailPanel
-          count={selected}
+          key={selected.id}
+          count={labelCycleCount(selected, catalog.labels)}
+          onUpdated={handleUpdated}
           onClose={() => setSelected(null)}
           onCancel={() => setPendingCancel(selected)}
         />
       ) : null}
+
+      <CycleCountCreateDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={handleUpdated}
+      />
 
       {pendingCancel ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
@@ -324,89 +346,5 @@ function EntryPointCard({ entry }: { entry: StockAdjustmentEntryPoint }) {
         </Badge>
       </Link>
     </li>
-  );
-}
-
-function CycleCountDetailPanel({
-  count,
-  onClose,
-  onCancel,
-}: {
-  count: CycleCountResponse;
-  onClose: () => void;
-  onCancel: () => void;
-}) {
-  return (
-    <section className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <h2 className="text-2xl font-bold">{count.name}</h2>
-          <div className="flex flex-wrap gap-2 items-center">
-            <Badge variant={CYCLE_COUNT_STATUS_BADGE[count.status]}>
-              {CYCLE_COUNT_STATUS_LABELS[count.status]}
-            </Badge>
-            <span className="text-sm text-muted-foreground">
-              {count.warehouseCode} · {count.locationCode}
-            </span>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          {canCancel(count.status) ? (
-            <Button variant="destructive" size="sm" onClick={onCancel}>
-              Anular
-            </Button>
-          ) : null}
-          <Button variant="outline" size="sm" onClick={onClose}>
-            Cerrar
-          </Button>
-        </div>
-      </div>
-      <Table>
-        <TableHeader className="bg-muted">
-          <TableRow>
-            <TableHead>SKU</TableHead>
-            <TableHead>Producto</TableHead>
-            <TableHead>Lote</TableHead>
-            <TableHead className="text-right">Teórico</TableHead>
-            <TableHead className="text-right">Contado</TableHead>
-            <TableHead className="text-right">Diferencia</TableHead>
-            <TableHead>UdM</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {count.lines.map((line) => (
-            <TableRow key={line.id} className="transition-colors duration-150">
-              <TableCell className="font-medium">{line.productSku}</TableCell>
-              <TableCell>{line.productName}</TableCell>
-              <TableCell>{line.lotNumber ?? "—"}</TableCell>
-              <TableCell className="text-right font-bold">
-                {line.theoreticalQty}
-              </TableCell>
-              <TableCell className="text-right">
-                {line.countedQty ?? "—"}
-              </TableCell>
-              <TableCell className="text-right">
-                <Badge
-                  variant={
-                    line.differenceQty === null
-                      ? "neutral"
-                      : line.differenceQty === 0
-                        ? "success"
-                        : "warning"
-                  }
-                >
-                  {formatSignedQty(line.differenceQty)}
-                </Badge>
-              </TableCell>
-              <TableCell>{line.uom}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      <div className="border-t border-border p-4 text-sm text-muted-foreground grid gap-1 sm:grid-cols-2">
-        <p>Completado: {formatInstant(count.completedAt)}</p>
-        <p>Anulado: {formatInstant(count.cancelledAt)}</p>
-      </div>
-    </section>
   );
 }

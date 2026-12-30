@@ -117,7 +117,6 @@ const Collections: React.FC = () => {
     }, [accounts, searchTerm, showHistory]);
 
     if (isLoading) return <div className="p-8 text-center text-gray-500">Cargando gestión financiera...</div>;
-    console.log("Datos recibidos del backend:", accounts);
     return (
         <div className="p-8 space-y-6">
             <div className="flex justify-between items-center">

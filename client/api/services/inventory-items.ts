@@ -19,7 +19,9 @@ export const getInventoryItemsByProduct = async (productId: number): Promise<Inv
  * POST /api/inventory/items
  * @param itemData Los datos del nuevo lote (debe incluir product: { id: productId }).
  */
-export const createInventoryItem = async (itemData: Omit<InventoryItem, 'id' | 'entryDate'>): Promise<InventoryItem> => {
+export type InventoryItemPayload = Omit<InventoryItem, 'id' | 'entryDate' | 'expirationDate'> & { expirationDate?: string | null };
+
+export const createInventoryItem = async (itemData: InventoryItemPayload): Promise<InventoryItem> => {
     const response = await http.post<InventoryItem>(INVENTORY_API_BASE_URL, itemData);
     return response.data;
 };
@@ -30,16 +32,16 @@ export const createInventoryItem = async (itemData: Omit<InventoryItem, 'id' | '
  * @param id El ID del InventoryItem a actualizar.
  * @param itemData Los datos a modificar.
  */
-export const updateInventoryItem = async (id: number, itemData: Partial<Omit<InventoryItem, 'id' | 'entryDate'>>): Promise<InventoryItem> => {
+export const updateInventoryItem = async (id: number, itemData: Partial<InventoryItemPayload>): Promise<InventoryItem> => {
 
     const response = await http.put<InventoryItem>(`${INVENTORY_API_BASE_URL}/${id}`, itemData);
     return response.data;
 };
 
 /**
- * Elimina un lote de inventario por su ID.
+ * Da de baja un lote de inventario por su ID.
  * DELETE /api/inventory/items/{id}
- * @param id El ID del InventoryItem a eliminar.
+ * @param id El ID del InventoryItem que se dará de baja.
  */
 export const deleteInventoryItem = async (id: number): Promise<void> => {
     await http.delete(`${INVENTORY_API_BASE_URL}/${id}`);

@@ -1,4 +1,3 @@
-import axios from "axios";
 import { storeApiBase } from "../apiBases";
 import { httpStore } from "../httpStore";
 
@@ -86,15 +85,4 @@ export const ComplaintBookService = {
   },
 };
 
-export function complaintErrorMessage(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const message = error.response?.data?.message;
-    if (typeof message === "string" && message.trim()) {
-      return message;
-    }
-  }
-  if (error instanceof Error && error.message.trim()) {
-    return error.message;
-  }
-  return fallback;
-}
+export { readApiError as complaintErrorMessage } from "@/lib/apiError";

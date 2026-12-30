@@ -1,3 +1,4 @@
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useEffect, useState } from 'react';
 import { ScheduleService } from '@/api/services/scheduleService';
 import { StoreSchedule, StoreScheduleException, StoreStatusDTO, ScheduleExceptionPayload } from '@/types/store/schedule';
@@ -7,7 +8,7 @@ import {
     Clock, Calendar, CheckCircle2, XCircle, 
     Save, Plus, Trash2, Edit, RefreshCw, AlertTriangle 
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from "@/hooks/use-toast";
 
 const DAYS_TRANSLATION: Record<string, string> = {
     MONDAY: 'Lunes', TUESDAY: 'Martes', WEDNESDAY: 'Miércoles',
@@ -65,7 +66,7 @@ const StoreSchedulePage: React.FC = () => {
         }
     };
 
-    const handleDayChange = (index: number, field: keyof StoreSchedule, value: any) => {
+    const handleDayChange = <K extends keyof StoreSchedule>(index: number, field: K, value: StoreSchedule[K]) => {
         const updated = [...weeklySchedule];
         updated[index] = { ...updated[index], [field]: value };
         setWeeklySchedule(updated);
@@ -95,13 +96,13 @@ const StoreSchedulePage: React.FC = () => {
     };
 
     const handleDeleteException = async (id: number) => {
-        if (!confirm("¿Eliminar esta configuración especial?")) return;
+        if (!(await confirmAction({ subject: "Configuración especial" }))) return;
         try {
             await ScheduleService.deleteException(id);
-            toast.success("Eliminado correctamente");
+            toast.success("Configuración dada de baja");
             loadData();
         } catch (error) {
-            toast.error("No se pudo eliminar");
+            toast.error("No se pudo dar de baja");
         }
     };
 
@@ -311,6 +312,8 @@ const StoreSchedulePage: React.FC = () => {
                                         </button>
                                         <button 
                                             onClick={() => handleDeleteException(ex.id)}
+                                            title="Dar de baja"
+                                            aria-label="Dar de baja configuración especial"
                                             className="p-2 text-gray-500 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
                                         >
                                             <Trash2 className="w-4 h-4" />

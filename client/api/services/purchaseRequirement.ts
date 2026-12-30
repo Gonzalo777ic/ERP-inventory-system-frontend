@@ -1,4 +1,3 @@
-import axios from "axios";
 import { http } from "../http";
 
 const base = "/v1/purchasing";
@@ -22,6 +21,17 @@ export interface RequirementSummary {
   requestedAt: string;
   linkedOrders: number;
   linkedQuotations: number;
+  lines?: RequirementLine[];
+}
+
+export interface RequirementLinePayload {
+  productId: number;
+  quantity: number;
+  reorderRuleId?: number | null;
+}
+
+export interface RequirementLine extends RequirementLinePayload {
+  id: number;
 }
 
 export interface RequirementOrderLink {
@@ -50,14 +60,7 @@ export interface RequirementDetail {
   quotations: RequirementQuotationLink[];
 }
 
-export function readRequirementError(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const data = error.response?.data;
-    if (typeof data === "string" && data.trim()) return data;
-  }
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
-}
+export { readApiError as readRequirementError } from "@/lib/apiError";
 
 export const BusinessUnitService = {
   list: async (legalEntityId: number): Promise<BusinessUnit[]> => {
@@ -81,11 +84,17 @@ export const PurchaseRequirementService = {
     const response = await http.get<RequirementDetail>(`${base}/requirements/${id}`);
     return response.data;
   },
-  draft: async (legalEntityId: number, businessUnitId: number, description: string): Promise<RequirementSummary> => {
+  draft: async (
+    legalEntityId: number,
+    businessUnitId: number,
+    description: string,
+    lines?: RequirementLinePayload[],
+  ): Promise<RequirementSummary> => {
     const response = await http.post<RequirementSummary>(`${base}/requirements`, {
       legalEntityId,
       businessUnitId,
       description,
+      lines,
     });
     return response.data;
   },

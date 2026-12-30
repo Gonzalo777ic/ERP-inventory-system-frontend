@@ -56,7 +56,7 @@ export const AnnouncementService = {
     },
 
      /**
-     * Eliminar anuncio.
+     * Dar de baja un anuncio.
      */
     delete: async (id: number): Promise<void> => {
         await httpStore.delete(`${announcementsUrl()}/${id}`);

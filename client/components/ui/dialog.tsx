@@ -2,9 +2,35 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
+import {
+  confirmDiscardChanges,
+  hasUnsavedChanges,
+  UnsavedScopeContext,
+  type UnsavedGuard,
+} from "@/hooks/useUnsavedChanges";
 import { cn } from "@/lib/utils";
 
-const Dialog = DialogPrimitive.Root;
+const Dialog = ({ onOpenChange, children, ...props }: DialogPrimitive.DialogProps) => {
+  const scope = React.useMemo(() => ({ guards: new Set<UnsavedGuard>() }), []);
+  return (
+    <UnsavedScopeContext.Provider value={scope}>
+      <DialogPrimitive.Root
+        {...props}
+        onOpenChange={(open) => {
+          if (!open && hasUnsavedChanges(scope)) {
+            void confirmDiscardChanges(scope).then((accepted) => {
+              if (accepted) onOpenChange?.(false);
+            });
+            return;
+          }
+          onOpenChange?.(open);
+        }}
+      >
+        {children}
+      </DialogPrimitive.Root>
+    </UnsavedScopeContext.Provider>
+  );
+};
 
 const DialogTrigger = DialogPrimitive.Trigger;
 

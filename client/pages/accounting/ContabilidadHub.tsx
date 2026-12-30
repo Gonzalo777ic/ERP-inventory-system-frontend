@@ -1,5 +1,4 @@
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   BookOpen,
@@ -9,11 +8,16 @@ import {
   Scale,
 } from "lucide-react";
 import { AccountingService } from "@/api/services/accountingService";
+import { AccountingErrorState } from "@/components/accounting/AccountingErrorState";
+import { AccountingModules } from "@/components/accounting/AccountingModules";
+import {
+  ACCOUNTING_STALE_TIME_MS,
+  formatAccountingMoney,
+} from "@/components/accounting/accountingFormat";
 import { ContabilidadSubNav } from "@/components/accounting/ContabilidadSubNav";
+import { useAccountingQuery } from "@/components/accounting/useAccountingCompany";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatCurrency } from "@/utils/format";
-import { ACCOUNTING_DISPLAY_CURRENCY } from "@/types/accounting";
 
 const SECTIONS = [
   {
@@ -56,14 +60,14 @@ const SECTIONS = [
 ] as const;
 
 export default function ContabilidadHub() {
-  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
-    queryKey: ["accounting-hub-summary"],
-    queryFn: () => AccountingService.getHubSummary(),
-    staleTime: 30_000,
-  });
+  const { data, isLoading, isError, error, refetch, isFetching } = useAccountingQuery(
+    ["accounting-hub-summary"],
+    AccountingService.getHubSummary,
+    { staleTime: ACCOUNTING_STALE_TIME_MS },
+  );
 
   const money = (n: number) =>
-    formatCurrency(n, ACCOUNTING_DISPLAY_CURRENCY);
+    data ? formatAccountingMoney(n, data.currency) : "";
 
   return (
     <div className="p-6 space-y-6">
@@ -74,8 +78,7 @@ export default function ContabilidadHub() {
             <h1 className="text-3xl font-bold">Contabilidad</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Asientos, facturas y cartera CxC/CxP.
-            {AccountingService.isMockMode() ? " (demo local)" : null}
+            Libro diario, cartera y reportes financieros.
           </p>
         </div>
         <Button
@@ -104,13 +107,17 @@ export default function ContabilidadHub() {
       ) : null}
 
       {isError ? (
-        <p className="text-center py-10 text-destructive">
-          No se pudo cargar el resumen:{" "}
-          {error instanceof Error ? error.message : "error desconocido"}
-        </p>
+        <div className="rounded-lg border border-border bg-card shadow-xl">
+          <AccountingErrorState
+            title="No se pudo cargar el resumen contable."
+            error={error}
+            onRetry={() => refetch()}
+            retrying={isFetching}
+          />
+        </div>
       ) : null}
 
-      {data ? (
+      {data && !isError ? (
         <div className="grid gap-4 md:grid-cols-3">
           {SECTIONS.map((section) => {
             const Icon = section.icon;
@@ -169,10 +176,11 @@ export default function ContabilidadHub() {
         </div>
       ) : null}
 
+      <AccountingModules />
+
       <p className="text-xs text-muted-foreground">
-        El plan de cuentas y los diarios se cargan por API o fixtures. La
-        anulación de asientos crea contra-asiento; no hay delete físico de
-        libros.
+        La anulación de asientos crea un contra-asiento y conserva el
+        histórico del libro.
       </p>
     </div>
   );

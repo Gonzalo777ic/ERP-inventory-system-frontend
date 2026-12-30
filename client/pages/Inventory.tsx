@@ -1,3 +1,4 @@
+import { readApiError } from "@/lib/apiError";
 import React, { useEffect, useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card';
 import { Package, PlusCircle, Search, Loader2 } from 'lucide-react';
@@ -112,7 +113,7 @@ function Inventory() {
   }
 
   if (currentError) {
-    const message = currentError instanceof Error ? currentError.message : "Un error desconocido ha ocurrido.";
+    const message = readApiError(currentError, "Un error desconocido ha ocurrido.");
     let errorMessage = `Error al cargar la lista de productos: ${message}`;
     if (message.includes('403') || message.includes('Forbidden')) {
         errorMessage = "Acceso Denegado (403): Tu cuenta no tiene permiso para ver el inventario.";

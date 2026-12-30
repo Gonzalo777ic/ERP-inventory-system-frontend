@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Settings } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { PurchasingService, type NamedOption } from "@/api/services/purchasing";
 import { readSupplierError } from "@/api/services/supplier";
 import { ComprasSubNav } from "@/components/compras/ComprasSubNav";

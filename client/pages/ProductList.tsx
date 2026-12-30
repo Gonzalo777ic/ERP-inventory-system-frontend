@@ -1,176 +1,132 @@
-import React, { useState, useMemo } from "react";
-
-import {
-  Plus,
-  Search,
-  Pencil,
-  Trash2,
-  Loader2,
-  X,
-  Eye,
-  Tags,
-} from "lucide-react";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Eye, ImageOff, Loader2, Pencil, Plus, Tags, Trash2 } from "lucide-react";
+import { getProductTotalStock } from "@/api/services/inventory-items";
+import { deleteProduct, getProductsPage } from "@/api/services/products";
+import { confirmAction } from "@/components/ConfirmDialog";
+import { DataTable, type DataTableColumn } from "@/components/data-table";
+import ProductDetailModal from "@/components/ProductDetailModal";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { toast } from "@/hooks/use-toast";
+import { readApiError } from "@/lib/apiError";
+import type { Product, ProductListItem } from "@/types";
+import { ProductLookupsNotice, useProductLookups } from "./catalog/useProductLookups";
 import ProductForm from "./ProductForm";
 
-import ProductDetailModal from "../components/ProductDetailModal";
-import { Product, ProductListItem } from "../types/index";
-import { getProducts, deleteProduct } from "../api/services/products";
-import { getProductTotalStock } from "../api/services/inventory-items";
-import {
-  useQuery,
-  useMutation,
-  useQueryClient,
-  useQueries,
-} from "@tanstack/react-query";
-import { toast } from "sonner";
+const PRODUCTS_PAGE_KEY = ["products", "page"];
+const STOCK_STALE_MS = 5 * 60 * 1000;
 
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../components/ui/table";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
-import { useNavigate } from "react-router-dom";
-type ProductListWithStock = ProductListItem & { currentStock: number };
+function StockCell({ product }: { product: ProductListItem }) {
+  const stock = useQuery({
+    queryKey: ["productStock", product.id],
+    queryFn: () => getProductTotalStock(product.id),
+    staleTime: STOCK_STALE_MS,
+  });
+  if (stock.isLoading) return <Loader2 className="mx-auto h-4 w-4 animate-spin text-muted-foreground" />;
+  if (stock.isError) return <span className="text-muted-foreground" title={readApiError(stock.error, "Sin dato de stock")}>—</span>;
+  const quantity = stock.data ?? 0;
+  const variant = quantity <= 0 ? "danger" : quantity <= product.minStockThreshold ? "warning" : "success";
+  return <Badge variant={variant} className="tabular-nums">{quantity}</Badge>;
+}
 
-const ProductList: React.FC = () => {
+export default function ProductList() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-
+  const lookups = useProductLookups();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [productDetail, setProductDetail] = useState<ProductListItem | null>(null);
 
-  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-  const [productDetail, setProductDetail] = useState<ProductListItem | null>(
-    null,
-  );
-
-  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
-  const [productToDeleteId, setProductToDeleteId] = useState<number | null>(
-    null,
-  );
-  const [productToDeleteName, setProductToDeleteName] = useState<string>("");
-
-  const [searchTerm, setSearchTerm] = useState("");
-
-  const {
-    data: products = [],
-    isLoading: isLoadingProducts,
-    isError,
-    error,
-  } = useQuery<ProductListItem[]>({
-    queryKey: ["products"],
-    queryFn: getProducts as () => Promise<ProductListItem[]>,
+  const withNames = (product: ProductListItem): ProductListItem => ({
+    ...product,
+    brandName: lookups.brand(product.brandId),
+    categoryName: lookups.category(product.categoryId),
+    unitOfMeasureName: lookups.unit(product.unitOfMeasureId),
+    currentStock: queryClient.getQueryData<number>(["productStock", product.id]),
   });
 
-  const stockQueries = useQueries({
-    queries: products.map((product) => ({
-      queryKey: ["productStock", product.id],
-      queryFn: () => getProductTotalStock(Number(product.id)),
-      enabled: product.id !== undefined,
-      staleTime: 1000 * 60 * 5,
-    })),
-  });
-
-  const productListWithStock: ProductListWithStock[] = useMemo(() => {
-    return products.map((product, index) => {
-      const stockQueryResult = stockQueries[index];
-      const currentStock =
-        stockQueryResult?.data !== undefined ? stockQueryResult.data : 0;
-
-      return {
-        ...product,
-        currentStock: currentStock as number,
-      } as ProductListWithStock;
-    });
-  }, [products, stockQueries]);
-
-  const isStockLoading = stockQueries.some((query) => query.isLoading);
-
-  const filteredProducts = productListWithStock.filter(
-    (p) =>
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.brandName.toLowerCase().includes(searchTerm.toLowerCase()),
-  );
+  const refresh = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["products"] }),
+      queryClient.invalidateQueries({ queryKey: ["productStock"] }),
+    ]);
+  };
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => deleteProduct(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["products"] });
-      queryClient.invalidateQueries({ queryKey: ["productStock"] });
-      toast.success("Producto eliminado con éxito.");
-      setIsDeleteConfirmOpen(false);
-      setProductToDeleteId(null);
-      setProductToDeleteName("");
+      void refresh();
+      toast.success("Producto dado de baja.");
     },
-    onError: () => {
-      toast.error("No se pudo dar de baja el producto.");
-    },
+    onError: (error) => toast.error(readApiError(error, "No se pudo dar de baja el producto.")),
   });
 
   const handleFormSubmit = async () => {
     setIsFormOpen(false);
     setSelectedProduct(null);
-    await queryClient.invalidateQueries({ queryKey: ["products"] });
-    await queryClient.invalidateQueries({ queryKey: ["productStock"] });
+    await refresh();
   };
 
-  const handleOpenForm = (product: ProductListItem | null = null) => {
-    setSelectedProduct(product as Product | null);
+  const openForm = (product: ProductListItem | null = null) => {
+    setSelectedProduct(product ? withNames(product) : null);
     setIsFormOpen(true);
   };
 
-  const handleOpenDetailModal = (product: ProductListItem) => {
-    setProductDetail(product);
-    setIsDetailModalOpen(true);
+  const retire = async (product: ProductListItem) => {
+    if (await confirmAction({ subject: product.name })) deleteMutation.mutate(product.id);
   };
 
-  const handleConfirmDelete = (product: ProductListItem) => {
-    if (product.id) {
-      setProductToDeleteId(product.id);
-      setProductToDeleteName(product.name);
-      setIsDeleteConfirmOpen(true);
-    }
-  };
-
-  const handleDeleteExecute = () => {
-    if (productToDeleteId) {
-      deleteMutation.mutate(productToDeleteId);
-    }
-  };
-
-  const handleDeleteCancel = () => {
-    setIsDeleteConfirmOpen(false);
-    setProductToDeleteId(null);
-    setProductToDeleteName("");
-  };
-
-  if (isLoadingProducts) {
-    return (
-      <div className="p-6 flex justify-center items-center h-64 dark:text-gray-300">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />{" "}
-        <span className="ml-3 text-lg">Cargando catálogo...</span>
-      </div>
-    );
-  }
-
-  if (isError) {
-    return (
-      <div className="p-6 bg-red-100 text-red-800 rounded-lg border border-red-400">
-        Error al cargar productos:{" "}
-        {error instanceof Error ? error.message : "Error desconocido"}
-      </div>
-    );
-  }
+  const columns: DataTableColumn<ProductListItem>[] = [
+    {
+      id: "image",
+      header: "Imagen",
+      value: (p) => p.imageUrl,
+      exportable: false,
+      cell: (p) =>
+        p.imageUrl ? (
+          <img src={p.imageUrl} alt={p.name} className="h-10 w-10 rounded object-cover" />
+        ) : (
+          <ImageOff className="h-5 w-5 text-muted-foreground" aria-label="Sin imagen" />
+        ),
+    },
+    { id: "sku", header: "SKU", value: (p) => p.sku, sortable: true, className: "font-medium" },
+    { id: "name", header: "Nombre", value: (p) => p.name, sortable: true, hideable: false, className: "font-semibold" },
+    { id: "brand", header: "Marca", value: (p) => lookups.brand(p.brandId) },
+    { id: "category", header: "Categoría", value: (p) => lookups.category(p.categoryId) },
+    ...(lookups.canReadUnits
+      ? [{ id: "unit", header: "U. Medida", value: (p: ProductListItem) => lookups.unit(p.unitOfMeasureId) }]
+      : []),
+    {
+      id: "price",
+      header: "Precio",
+      value: (p) => p.price,
+      sortable: true,
+      align: "right",
+      className: "font-bold tabular-nums",
+      cell: (p) => (Number.isFinite(p.price) ? p.price.toFixed(2) : "—"),
+    },
+    {
+      id: "minStockThreshold",
+      header: "Stock mínimo",
+      value: (p) => p.minStockThreshold,
+      sortable: true,
+      align: "right",
+      defaultHidden: true,
+    },
+    {
+      id: "stock",
+      header: "Stock",
+      value: () => null,
+      exportable: false,
+      align: "center",
+      cell: (p) => <StockCell product={p} />,
+    },
+  ];
 
   return (
-    <div className="p-6 space-y-6 bg-gray-50 dark:bg-gray-800 min-h-screen">
-      {}
+    <div className="p-6 space-y-6">
       {isFormOpen && (
         <ProductForm
           isOpen={isFormOpen}
@@ -179,272 +135,59 @@ const ProductList: React.FC = () => {
           initialData={selectedProduct}
         />
       )}
+      <ProductDetailModal isOpen={productDetail != null} onClose={() => setProductDetail(null)} product={productDetail} />
 
-      {}
-      <ProductDetailModal
-        isOpen={isDetailModalOpen}
-        onClose={() => {
-          setIsDetailModalOpen(false);
-          setProductDetail(null);
-        }}
-        product={productDetail}
-      />
-
-      {}
-      {isDeleteConfirmOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl max-w-sm w-full p-6 space-y-4">
-            <div className="flex justify-between items-center border-b pb-3 dark:border-gray-700">
-              <h3 className="text-xl font-bold text-red-600 dark:text-red-400">
-                Confirmar Eliminación
-              </h3>
-              <button
-                onClick={handleDeleteCancel}
-                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-gray-700 dark:text-gray-300">
-              ¿Confirmas la baja del producto {productToDeleteName} (ID: {productToDeleteId})? Deja de ofrecerse y el historial de stock se conserva.
-            </p>
-            <div className="flex justify-end space-x-3">
-              <Button
-                variant="outline"
-                onClick={handleDeleteCancel}
-                disabled={deleteMutation.isPending}
-              >
-                Cancelar
-              </Button>
-              <Button
-                onClick={handleDeleteExecute}
-                className="bg-red-600 hover:bg-red-700"
-                disabled={deleteMutation.isPending}
-              >
-                {deleteMutation.isPending ? (
-                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                ) : (
-                  <Trash2 className="w-4 h-4 mr-2" />
-                )}
-                <span>
-                  {deleteMutation.isPending ? "Dando de baja..." : "Dar de baja"}
-                </span>
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {}
-      <div className="flex justify-between items-center pb-4">
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">
-          Catálogo de Productos
-        </h1>
-        <div className="flex space-x-4">
-          <div className="relative flex items-center w-full max-w-xs">
-            <Search className="absolute left-3 h-4 w-4 text-gray-400" />
-            <Input
-              placeholder="Buscar producto, SKU o marca..."
-              className="pl-9 bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 dark:text-gray-100 focus:border-ring"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
-
-          <Button
-            variant="outline"
-            onClick={() => navigate("/inventory/products/bulk-attributes")}
-            className="flex items-center space-x-2 border-purple-200 text-purple-700 hover:bg-purple-50 dark:border-purple-800 dark:text-purple-400 dark:hover:bg-purple-900/20"
-            title="Ir a herramienta de etiquetado masivo"
-          >
-            <Tags className="w-5 h-5" />
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-3xl font-bold">Catálogo de Productos</h1>
+        <div className="flex flex-wrap gap-3">
+          <Button variant="outline" onClick={() => navigate("/inventory/products/bulk-attributes")} title="Ir a herramienta de etiquetado masivo">
+            <Tags className="h-5 w-5" />
             <span className="hidden sm:inline">Etiquetado Masivo</span>
           </Button>
-
-          <Button
-            onClick={() => handleOpenForm(null)}
-            className="flex items-center space-x-2 px-4 py-2 bg-primary text-white shadow-md hover:bg-primary/90 transition"
-          >
-            <Plus className="w-5 h-5" />
-            <span>Añadir Producto</span>
+          <Button onClick={() => openForm(null)} className="shadow-md">
+            <Plus className="h-5 w-5" />
+            Añadir Producto
           </Button>
         </div>
       </div>
 
-      {}
-      <div className="bg-white dark:bg-gray-900 rounded-lg shadow-xl overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-gray-100 dark:bg-gray-800 hover:bg-gray-100/80 dark:hover:bg-gray-700/80">
-              <TableHead className="w-10 text-gray-600 dark:text-gray-400">
-                Imagen
-              </TableHead>
-              <TableHead className="w-[100px] text-gray-600 dark:text-gray-400">
-                SKU
-              </TableHead>
-              <TableHead className="text-gray-600 dark:text-gray-400">
-                Nombre
-              </TableHead>
-              <TableHead className="text-gray-600 dark:text-gray-400">
-                Marca
-              </TableHead>
-              <TableHead className="text-gray-600 dark:text-gray-400">
-                Categoría
-              </TableHead>
-              <TableHead className="w-[100px] text-gray-600 dark:text-gray-400">
-                U. Medida
-              </TableHead>
-              <TableHead className="text-right text-gray-600 dark:text-gray-400">
-                Precio
-              </TableHead>
-              <TableHead className="text-center w-[120px] text-gray-600 dark:text-gray-400">
-                Stock
-              </TableHead>
-              <TableHead className="text-gray-600 dark:text-gray-400">
-                Proveedor
-              </TableHead>
-              <TableHead className="text-center w-[150px] text-gray-600 dark:text-gray-400">
-                Acciones
-              </TableHead>{" "}
-              {}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isStockLoading ? (
-              <TableRow>
-                <TableCell
-                  colSpan={10}
-                  className="text-center py-10 text-base text-indigo-500 dark:text-indigo-400"
-                >
-                  <Loader2 className="h-5 w-5 mr-3 inline-block animate-spin" />{" "}
-                  Calculando existencias...
-                </TableCell>
-              </TableRow>
-            ) : filteredProducts.length > 0 ? (
-              filteredProducts.map((product) => (
-                <TableRow
-                  key={product.id}
-                  className="border-gray-200 dark:border-gray-800 hover:bg-primary/5 dark:hover:bg-gray-800 transition-colors duration-150"
-                >
-                  <TableCell>
-                    <img
-                      src={product.imageUrl}
-                      alt={product.name}
-                      className="h-10 w-auto rounded object-cover shadow"
-                      onError={(e) => {
-                        const target = e.target as HTMLImageElement;
-                        target.onerror = null;
-                        target.src =
-                          "https://placehold.co/40x60/ccc/333?text=N/A";
-                      }}
-                    />
-                  </TableCell>
-                  <TableCell className="font-medium text-gray-900 dark:text-gray-100">
-                    {product.sku}
-                  </TableCell>
-                  <TableCell className="font-semibold text-gray-900 dark:text-gray-100">
-                    {product.name}
-                  </TableCell>
-                  <TableCell className="text-gray-700 dark:text-gray-300">
-                    {product.brandName}
-                  </TableCell>
-                  <TableCell className="text-gray-600 dark:text-gray-400">
-                    {product.categoryName}
-                  </TableCell>
-                  <TableCell className="text-gray-600 dark:text-gray-400">
-                    {product.unitOfMeasureName}
-                  </TableCell>
-                  <TableCell className="text-right font-mono text-gray-900 dark:text-gray-100">
-                    {Number.isFinite(product.price) ? product.price.toFixed(2) : "—"}
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <span
-                      className={`px-3 py-1 rounded-full text-sm font-bold shadow-sm ${
-                        product.currentStock === 0
-                          ? "bg-red-400 text-white"
-                          : product.currentStock <= 5
-                            ? "bg-yellow-400 text-gray-900"
-                            : "bg-green-500 text-white"
-                      }`}
-                    >
-                      {product.currentStock}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-gray-700 dark:text-gray-300">
-                    {product.supplierName}
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <div className="flex justify-center space-x-1">
-                      {" "}
-                      {}
-                      {}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() =>
-                          product.id && handleOpenDetailModal(product)
-                        }
-                        className="text-primary hover:bg-primary/10 dark:text-primary dark:hover:bg-gray-700"
-                        title="Ver Detalle"
-                      >
-                        <Eye className="w-4 h-4" />
-                      </Button>
-                      {}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleOpenForm(product)}
-                        className="text-indigo-600 hover:bg-indigo-100 dark:text-indigo-400 dark:hover:bg-gray-700"
-                        title="Editar"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      {}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() =>
-                          product.id && handleConfirmDelete(product)
-                        }
-                        className="text-red-600 hover:bg-red-100 dark:text-red-400 dark:hover:bg-gray-700"
-                        disabled={deleteMutation.isPending}
-                        title="Dar de baja"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                      {}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() =>
-                          navigate(
-                            `/inventory/products/${product.id}/attributes`,
-                          )
-                        }
-                        className="text-blue-600 hover:bg-blue-100 dark:text-blue-400 dark:hover:bg-gray-700"
-                        title="Atributos Avanzados"
-                      >
-                        <Tags className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell
-                  colSpan={10}
-                  className="px-6 py-10 text-center text-gray-500 dark:text-gray-400"
-                >
-                  No hay productos que coincidan con la búsqueda.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      <ProductLookupsNotice source={lookups} />
+
+      <DataTable
+        id="inventory-products"
+        mode="server"
+        queryKey={PRODUCTS_PAGE_KEY}
+        fetchPage={getProductsPage}
+        columns={columns}
+        rowKey={(p) => p.id}
+        filters={lookups.productFilters<ProductListItem>()}
+        defaultSort="name,asc"
+        searchPlaceholder="Buscar por SKU, nombre o código…"
+        exportFileName="productos"
+        emptyText="No hay productos que coincidan con la búsqueda."
+        rowActions={(product) => (
+          <div className="flex justify-end gap-1">
+            <Button variant="ghost" size="icon" title="Ver Detalle" aria-label={`Ver ${product.name}`} onClick={() => setProductDetail(withNames(product))}>
+              <Eye className="h-4 w-4" />
+            </Button>
+            <Button variant="ghost" size="icon" title="Editar" aria-label={`Editar ${product.name}`} onClick={() => openForm(product)}>
+              <Pencil className="h-4 w-4" />
+            </Button>
+            <Button variant="ghost" size="icon" title="Dar de baja" aria-label={`Dar de baja ${product.name}`} disabled={deleteMutation.isPending} onClick={() => void retire(product)}>
+              <Trash2 className="h-4 w-4 text-destructive" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Atributos Avanzados"
+              aria-label={`Atributos de ${product.name}`}
+              onClick={() => navigate(`/inventory/products/${product.id}/attributes`)}
+            >
+              <Tags className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
+      />
     </div>
   );
-};
-
-export default ProductList;
+}

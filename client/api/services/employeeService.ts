@@ -1,22 +1,10 @@
-import axios from "axios";
 import { identityApiBase } from "../apiBases";
 import { httpAuth } from "../httpAuth";
 import type { EmployeeResponse, EmployeeWriteRequest } from "../../types/hr/employee";
 
 const employeesUrl = (suffix = "") => `${identityApiBase()}/hr/employees${suffix}`;
 
-export function readEmployeeError(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const data = error.response?.data;
-    if (typeof data === "string" && data.trim()) return data;
-    if (data && typeof data === "object" && "message" in data) {
-      const message = (data as { message?: unknown }).message;
-      if (typeof message === "string" && message.trim()) return message;
-    }
-  }
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
-}
+export { readApiError as readEmployeeError } from "@/lib/apiError";
 
 export const EmployeeService = {
   async list(legalEntityId: number): Promise<EmployeeResponse[]> {

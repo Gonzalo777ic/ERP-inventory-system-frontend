@@ -1,7 +1,9 @@
+import { PermissionGuard } from "@/components/PermissionGuard";
+import { PERMISSIONS } from "@/hooks/useAccess";
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, IdCard, Loader2, Pencil, Plus, Search, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { EmployeeService, readEmployeeError } from "@/api/services/employeeService";
 import { LegalEntityService } from "@/api/services/legalEntityService";
 import EmployeeForm from "@/pages/hr/EmployeeForm";
@@ -132,10 +134,12 @@ export default function EmployeesPage() {
               aria-label="Buscar empleados"
             />
           </div>
-          <Button onClick={openCreate} className="shadow-md gap-2" disabled={activeEntityId == null}>
-            <Plus className="h-5 w-5" />
-            Nuevo empleado
-          </Button>
+          <PermissionGuard permission={PERMISSIONS.employeeCreate}>
+            <Button onClick={openCreate} className="shadow-md gap-2" disabled={activeEntityId == null}>
+              <Plus className="h-5 w-5" />
+              Nuevo empleado
+            </Button>
+          </PermissionGuard>
         </div>
       </div>
 
@@ -213,15 +217,17 @@ export default function EmployeesPage() {
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Dar de baja"
-                        className="text-destructive hover:text-destructive"
-                        onClick={() => setToRetire(employee)}
-                      >
-                        <Archive className="h-4 w-4" />
-                      </Button>
+                      <PermissionGuard permission={PERMISSIONS.employeeUnlink}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title="Dar de baja"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setToRetire(employee)}
+                        >
+                          <Archive className="h-4 w-4" />
+                        </Button>
+                      </PermissionGuard>
                     </div>
                   </TableCell>
                 </TableRow>

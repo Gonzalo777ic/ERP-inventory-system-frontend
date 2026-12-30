@@ -27,7 +27,7 @@ export const SaleDetailService = {
     },
 
     /**
-     * Elimina un detalle de venta por su ID.
+     * Anula un detalle de venta por su ID.
      * DELETE /api/store/saledetails/{id}
      */
     deleteDetail: async (detailId: number): Promise<void> => {

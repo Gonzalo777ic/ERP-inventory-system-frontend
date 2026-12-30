@@ -1,3 +1,5 @@
+import { FormGuard } from "@/components/FormErrorSummary";
+import { readApiError } from "@/lib/apiError";
 import React, { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -5,7 +7,7 @@ import { UnitOfMeasure, UnitOfMeasureSchema, UnitOfMeasureFormValues } from '../
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from "@/hooks/use-toast";
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createUnitOfMeasure, updateUnitOfMeasure } from '../../api/services/unitOfMeasure';
 import { 
@@ -50,8 +52,8 @@ const UOMForm: React.FC<UOMFormProps> = ({ initialData, onSuccess, onClose }) =>
             onSuccess();
             onClose();
         },
-        onError: (error: any) => {
-            const errorMessage = error.response?.data?.message || `Error al ${isEditMode ? 'actualizar' : 'crear'} la unidad.`;
+        onError: (error) => {
+            const errorMessage = readApiError(error, `Error al ${isEditMode ? 'actualizar' : 'crear'} la unidad.`);
             toast.error(errorMessage);
         },
     });
@@ -63,6 +65,7 @@ const UOMForm: React.FC<UOMFormProps> = ({ initialData, onSuccess, onClose }) =>
     return (
         <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6 p-4">
+              <FormGuard form={form} submitError={mutation.error} />
                 
                 <FormField
                     control={form.control}

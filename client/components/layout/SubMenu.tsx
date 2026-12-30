@@ -94,7 +94,7 @@ export const SubMenu: React.FC<SubMenuProps> = ({ label, icon, children }) => {
       </button>
       <div
         className={`overflow-hidden transition-all duration-150 ease-in-out ${
-          isOpen ? "max-h-[1000px] opacity-100" : "max-h-0 opacity-0"
+          isOpen ? "opacity-100" : "hidden max-h-0 opacity-0"
         }`}
       >
         <div className="ml-3 space-y-1 border-l border-gray-300 py-1 pl-6 dark:border-gray-700">

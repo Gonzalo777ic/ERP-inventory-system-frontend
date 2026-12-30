@@ -1,10 +1,28 @@
+import { PermissionGuard } from "@/components/PermissionGuard";
+import { PERMISSIONS } from "@/hooks/useAccess";
 import { Link, useSearchParams } from "react-router-dom";
-import { ClipboardList, FileText, ShoppingBag } from "lucide-react";
+import {
+  ClipboardList,
+  FileText,
+  LayoutTemplate,
+  Percent,
+  Plus,
+  ShieldCheck,
+  ShoppingBag,
+  Target,
+} from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
-import { SalesCommercialService } from "../../api/services/salesCommercialService";
 import { SalesOrdersPanel } from "./SalesOrdersPanel";
+import { SALES_PATHS } from "./salesPaths";
 import { SalesQuotationsPanel } from "./SalesQuotationsPanel";
+
+const MANAGEMENT_LINKS = [
+  { to: SALES_PATHS.templates, label: "Plantillas", icon: LayoutTemplate },
+  { to: SALES_PATHS.targets, label: "Metas", icon: Target },
+  { to: SALES_PATHS.warranties, label: "Garantías", icon: ShieldCheck },
+  { to: SALES_PATHS.discountLimits, label: "Límites de descuento", icon: Percent },
+];
 
 const TAB_QUOTATIONS = "quotations";
 const TAB_ORDERS = "orders";
@@ -27,13 +45,10 @@ export default function SalesAppPage() {
           </div>
           <p className="text-sm text-muted-foreground">
             Cotizaciones y pedidos comerciales.
-            {SalesCommercialService.isMockMode()
-              ? " (fixtures locales — sin API)."
-              : ""}
           </p>
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
           <Button asChild variant="outline" className="gap-2">
             <Link to="/sales/registry">
               <ClipboardList className="h-5 w-5" />
@@ -46,8 +61,27 @@ export default function SalesAppPage() {
               Ir a CRM
             </Link>
           </Button>
+          <PermissionGuard permission={PERMISSIONS.salesOrderCreate}>
+            <Button asChild className="gap-2">
+              <Link to={SALES_PATHS.newQuotation}>
+                <Plus className="h-5 w-5" />
+                Nueva cotización
+              </Link>
+            </Button>
+          </PermissionGuard>
         </div>
       </div>
+
+      <nav aria-label="Gestión de ventas" className="flex flex-wrap gap-2">
+        {MANAGEMENT_LINKS.map(({ to, label, icon: Icon }) => (
+          <Button key={to} asChild variant="outline" className="gap-2">
+            <Link to={to}>
+              <Icon className="h-5 w-5" />
+              {label}
+            </Link>
+          </Button>
+        ))}
+      </nav>
 
       <Tabs
         value={tab}

@@ -1,10 +1,11 @@
+import { useScopedCompany } from "@/hooks/useActiveCompany";
+import { confirmAction } from "@/components/ConfirmDialog";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardList, GitCompareArrows, Loader2, Plus, Settings } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import {
-  BusinessUnitService,
   PurchaseRequirementService,
   readRequirementError,
   type RequirementDetail,
@@ -13,6 +14,8 @@ import {
 import { LegalEntityService } from "@/api/services/legalEntityService";
 import { getPurchaseOrders } from "@/api/services/purchase-order";
 import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
+import { CreateRequirementDialog } from "@/components/compras/CreateRequirementDialog";
+import { RequirementLinesTable } from "@/components/compras/RequirementLinesTable";
 import { RequirementQuotationDialog } from "@/components/compras/RequirementQuotationDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +26,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -40,7 +42,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
 
 function statusVariant(status: string) {
@@ -56,14 +57,12 @@ function formatWhen(value: string) {
 export default function RequirementsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [legalEntityId, setLegalEntityId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [quotationRequirementId, setQuotationRequirementId] = useState<number | null>(null);
 
   const entitiesQuery = useQuery({ queryKey: ["legal-entities"], queryFn: LegalEntityService.getAll });
-  const entities = entitiesQuery.data ?? [];
-  const activeId = legalEntityId ?? entities[0]?.id ?? null;
+  const { options: entities, companyId: activeId, select: setLegalEntityId } = useScopedCompany(entitiesQuery.data ?? []);
 
   const listQuery = useQuery({
     queryKey: ["purchase-requirements", activeId],
@@ -207,104 +206,6 @@ export default function RequirementsPage() {
   );
 }
 
-function CreateRequirementDialog({
-  open,
-  legalEntityId,
-  legalEntityName,
-  requester,
-  onClose,
-  onCreated,
-}: {
-  open: boolean;
-  legalEntityId: number | null;
-  legalEntityName: string;
-  requester: string;
-  onClose: () => void;
-  onCreated: () => void;
-}) {
-  const [businessUnitId, setBusinessUnitId] = useState("");
-  const [description, setDescription] = useState("");
-  const unitsQuery = useQuery({
-    queryKey: ["business-units", legalEntityId],
-    queryFn: () => BusinessUnitService.list(legalEntityId as number),
-    enabled: open && legalEntityId != null,
-  });
-
-  const create = useMutation({
-    mutationFn: () =>
-      PurchaseRequirementService.draft(legalEntityId as number, Number(businessUnitId), description),
-    onSuccess: () => {
-      toast.success("Requerimiento en borrador.");
-      setBusinessUnitId("");
-      setDescription("");
-      onCreated();
-    },
-    onError: (error: unknown) => toast.error(readRequirementError(error, "No se pudo crear.")),
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="rounded-xl sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Nuevo requerimiento</DialogTitle>
-        </DialogHeader>
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            create.mutate();
-          }}
-        >
-          <div className="space-y-2">
-            <Label>Empresa</Label>
-            <Input value={legalEntityName} disabled />
-          </div>
-          <div className="space-y-2">
-            <Label>Solicitante</Label>
-            <Input value={requester} disabled />
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <Label>Unidad de negocio</Label>
-              <Button asChild type="button" variant="link" className="h-auto p-0">
-                <Link to="/compras/unidades-negocio">Configurar</Link>
-              </Button>
-            </div>
-            <Select value={businessUnitId || undefined} onValueChange={setBusinessUnitId}>
-              <SelectTrigger aria-label="Unidad de negocio">
-                <SelectValue placeholder="Unidad de negocio" />
-              </SelectTrigger>
-              <SelectContent>
-                {(unitsQuery.data ?? []).map((unit) => (
-                  <SelectItem key={unit.id} value={String(unit.id)}>
-                    {unit.code} — {unit.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>Descripción</Label>
-            <Textarea
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              rows={6}
-              required
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
-            <Button type="submit" disabled={create.isPending || !businessUnitId || !description.trim()}>
-              {create.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-              Grabar
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function RequirementDetailDialog({
   open,
   detail,
@@ -369,7 +270,7 @@ function RequirementDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="rounded-xl sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-xl sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Requerimiento</DialogTitle>
         </DialogHeader>
@@ -386,6 +287,7 @@ function RequirementDetailDialog({
             <div className="rounded-lg border border-border bg-muted/40 p-3 whitespace-pre-wrap text-sm">
               {summary.description}
             </div>
+            {summary.lines?.length ? <RequirementLinesTable lines={summary.lines} /> : null}
 
             <div className="flex flex-wrap gap-2">
               {summary.status === "DRAFT" && (
@@ -406,7 +308,9 @@ function RequirementDetailDialog({
                 </>
               )}
               {summary.status !== "CANCELLED" && (
-                <Button variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
+                <Button variant="outline" onClick={async () => {
+                    if (await confirmAction({ kind: "void", subject: "Requerimiento" })) cancel.mutate();
+                  }} disabled={cancel.isPending}>
                   Anular
                 </Button>
               )}

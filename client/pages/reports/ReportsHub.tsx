@@ -9,16 +9,21 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import { ReportsService } from "@/api/services/reportsService";
+import { ReportErrorState } from "@/components/reports/ReportErrorState";
 import { ReportsSubNav } from "@/components/reports/ReportsSubNav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatReportInstant, formatReportMoney } from "./reportLabels";
+import {
+  REPORTS_STALE_TIME_MS,
+  formatReportInstant,
+  formatReportMoney,
+} from "./reportLabels";
 
 export default function ReportsHub() {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ["reports-hub"],
     queryFn: () => ReportsService.getHubSummary(),
-    staleTime: 30_000,
+    staleTime: REPORTS_STALE_TIME_MS,
   });
 
   return (
@@ -30,9 +35,7 @@ export default function ReportsHub() {
             <h1 className="text-3xl font-bold">Reportes</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Centro de KPIs del ERP (ventas, stock, CxC). Lectura local / mock —
-            sin Feign cruzado desde la UI.
-            {ReportsService.isMockMode() ? " (demo local)" : null}
+            Indicadores de ventas, stock y cuentas por cobrar.
           </p>
           {data ? (
             <p className="text-xs text-muted-foreground">
@@ -66,20 +69,22 @@ export default function ReportsHub() {
       ) : null}
 
       {isError ? (
-        <p className="text-center py-10 text-destructive">
-          No se pudo cargar el centro:{" "}
-          {error instanceof Error ? error.message : "error desconocido"}
-        </p>
+        <ReportErrorState
+          title="No se pudo cargar el centro de reportes."
+          error={error}
+          onRetry={() => refetch()}
+          retrying={isFetching}
+        />
       ) : null}
 
-      {data ? (
+      {data && !isError ? (
         <div className="grid gap-4 md:grid-cols-3">
           <KpiCard
             title="Ventas"
             icon={ShoppingBag}
             primary={formatReportMoney(data.salesMonthTotal)}
             primaryHint="neto del mes"
-            badge={`${data.salesOrderCount} pedidos`}
+            badge={`${data.salesOrderCount} ventas`}
             description="Serie mensual, ticket promedio y top productos."
             to="/reports/sales"
           />
@@ -136,7 +141,7 @@ function KpiCard({
         </Badge>
       </div>
       <div>
-        <p className="text-2xl font-bold">{primary}</p>
+        <p className="text-2xl font-bold tabular-nums">{primary}</p>
         <p className="text-xs text-muted-foreground">{primaryHint}</p>
       </div>
       <p className="text-sm text-muted-foreground">{description}</p>

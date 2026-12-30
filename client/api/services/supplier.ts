@@ -1,5 +1,5 @@
-import axios from "axios";
 import { http } from '../http';
+import { pageFetcher } from '../pagination';
 import { Supplier } from '../../types';
 
 const API_BASE_URL = '/v1/suppliers';
@@ -13,6 +13,9 @@ export const getSuppliers = async (): Promise<Supplier[]> => {
     const response = await http.get<Supplier[]>(API_BASE_URL);
     return response.data;
 };
+
+
+export const getSuppliersPage = pageFetcher<Supplier>(http, `${API_BASE_URL}/page`);
 
 
 export const createSupplier = async (supplierData: Omit<Supplier, 'id'>): Promise<Supplier> => {
@@ -50,6 +53,7 @@ export interface RucLookup {
     district: string | null;
     ubigeo: string | null;
     countryCode: string | null;
+    documentKind?: string | null;
 }
 
 export interface DniLookup {
@@ -64,14 +68,7 @@ export interface DniLookup {
 export const RUC_LENGTH = 11;
 export const DNI_LENGTH = 8;
 
-export function readSupplierError(error: unknown, fallback: string): string {
-    if (axios.isAxiosError(error)) {
-        const data = error.response?.data;
-        if (typeof data === "string" && data.trim()) return data;
-    }
-    if (error instanceof Error && error.message) return error.message;
-    return fallback;
-}
+export { readApiError as readSupplierError } from "@/lib/apiError";
 
 const STREET_PREFIXES: Array<[string, string]> = [
     ["PROLONGACION", "PROLONG"],
@@ -130,12 +127,14 @@ export function rucFormPatch(payload: RucLookup | Record<string, unknown>, docum
     };
 }
 
-export const lookupRuc = async (number: string): Promise<RucLookup> => {
-    const response = await http.get<RucLookup>(`${API_BASE_URL}/ruc/${number}`);
+const LOOKUP_TIMEOUT_MS = 12000;
+
+export const lookupRuc = async (number: string, signal?: AbortSignal): Promise<RucLookup> => {
+    const response = await http.get<RucLookup>(`${API_BASE_URL}/ruc/${number}`, { timeout: LOOKUP_TIMEOUT_MS, signal });
     return response.data;
 };
 
-export const lookupDni = async (number: string): Promise<DniLookup> => {
-    const response = await http.get<DniLookup>(`${API_BASE_URL}/dni/${number}`);
+export const lookupDni = async (number: string, signal?: AbortSignal): Promise<DniLookup> => {
+    const response = await http.get<DniLookup>(`${API_BASE_URL}/dni/${number}`, { timeout: LOOKUP_TIMEOUT_MS, signal });
     return response.data;
 };

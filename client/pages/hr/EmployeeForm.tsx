@@ -1,7 +1,9 @@
+import { FormErrorSummary } from "@/components/FormErrorSummary";
+import { useDraftChanges } from "@/hooks/useUnsavedChanges";
 import React, { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { EmployeeService, readEmployeeError } from "@/api/services/employeeService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -89,6 +91,7 @@ export default function EmployeeForm({
 }: EmployeeFormProps) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Draft>(() => draftFrom(initialData));
+  const { guardClose } = useDraftChanges(draft);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -158,6 +161,7 @@ export default function EmployeeForm({
         save.mutate();
       }}
     >
+      <FormErrorSummary submitError={save.error} fallback="No se pudo guardar el empleado." />
       <p className="text-sm text-muted-foreground">
         Entidad legal: <span className="font-medium text-foreground">{legalEntityName}</span>
       </p>
@@ -165,7 +169,7 @@ export default function EmployeeForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Documento">
           <Select
-            value={draft.documentType}
+            name="documentType" value={draft.documentType}
             onValueChange={(value) => patch({ documentType: value as IdentityDocumentType })}
           >
             <SelectTrigger>
@@ -182,32 +186,32 @@ export default function EmployeeForm({
         </Field>
         <Field label="Número de documento">
           <Input
-            value={draft.documentNumber}
+            name="documentNumber" value={draft.documentNumber}
             onChange={(event) => patch({ documentNumber: event.target.value })}
             required
           />
         </Field>
         <Field label="Apellidos">
-          <Input value={draft.surnames} onChange={(event) => patch({ surnames: event.target.value })} required />
+          <Input name="surnames" value={draft.surnames} onChange={(event) => patch({ surnames: event.target.value })} required />
         </Field>
         <Field label="Nombres">
-          <Input value={draft.givenNames} onChange={(event) => patch({ givenNames: event.target.value })} required />
+          <Input name="givenNames" value={draft.givenNames} onChange={(event) => patch({ givenNames: event.target.value })} required />
         </Field>
         <Field label="Correo personal">
           <Input
             type="email"
-            value={draft.personalEmail}
+            name="personalEmail" value={draft.personalEmail}
             onChange={(event) => patch({ personalEmail: event.target.value })}
           />
         </Field>
         <Field label="Correo laboral">
-          <Input type="email" value={draft.workEmail} onChange={(event) => patch({ workEmail: event.target.value })} />
+          <Input type="email" name="workEmail" value={draft.workEmail} onChange={(event) => patch({ workEmail: event.target.value })} />
         </Field>
         <Field label="CUSPP">
-          <Input value={draft.cuspp} onChange={(event) => patch({ cuspp: event.target.value })} />
+          <Input name="cuspp" value={draft.cuspp} onChange={(event) => patch({ cuspp: event.target.value })} />
         </Field>
         <Field label="Sexo">
-          <Select value={draft.sex} onValueChange={(value) => patch({ sex: value as Sex })}>
+          <Select name="sex" value={draft.sex} onValueChange={(value) => patch({ sex: value as Sex })}>
             <SelectTrigger>
               <SelectValue />
             </SelectTrigger>
@@ -221,13 +225,13 @@ export default function EmployeeForm({
           </Select>
         </Field>
         <Field label="Fecha de nacimiento">
-          <Input type="date" value={draft.birthDate} onChange={(event) => patch({ birthDate: event.target.value })} required />
+          <Input type="date" name="birthDate" value={draft.birthDate} onChange={(event) => patch({ birthDate: event.target.value })} required />
         </Field>
         <Field label="Cantidad de hijos">
           <Input
             type="number"
             min={0}
-            value={draft.childrenCount}
+            name="childrenCount" value={draft.childrenCount}
             onChange={(event) => patch({ childrenCount: event.target.value })}
             required
           />
@@ -298,18 +302,18 @@ export default function EmployeeForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Dirección de domicilio">
-          <Input value={draft.line} onChange={(event) => patch({ line: event.target.value })} required />
+          <Input name="line" value={draft.line} onChange={(event) => patch({ line: event.target.value })} required />
         </Field>
         <Field label="Distrito">
-          <Input value={draft.district} onChange={(event) => patch({ district: event.target.value })} />
+          <Input name="district" value={draft.district} onChange={(event) => patch({ district: event.target.value })} />
         </Field>
         <Field label="Ciudad">
-          <Input value={draft.city} onChange={(event) => patch({ city: event.target.value })} />
+          <Input name="city" value={draft.city} onChange={(event) => patch({ city: event.target.value })} />
         </Field>
       </div>
 
       <div className="flex justify-end gap-3 border-t border-border pt-4">
-        <Button type="button" variant="outline" onClick={onClose} disabled={save.isPending}>
+        <Button type="button" variant="outline" onClick={() => guardClose(onClose)} disabled={save.isPending}>
           Cancelar
         </Button>
         <Button type="submit" className="shadow-md" disabled={save.isPending}>

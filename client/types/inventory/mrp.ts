@@ -1,11 +1,10 @@
 /**
- * Local shapes for MRP UI (BOM + manufacturing orders).
- * Quantities and scrap come from the service/fixtures — UI does not recalculate.
+ * Shapes for the MRP UI (BOM + manufacturing orders).
+ * Quantities come from the inventory API — UI does not recalculate.
  */
 
-export const MRP_DEFAULT_UOM = "UND" as const;
-
-export type BomStatus = "ACTIVE" | "RETIRED";
+/** Mirrors inventory `BomStatus`. */
+export type BomStatus = "DRAFT" | "ACTIVE" | "ARCHIVED";
 
 export type ManufacturingOrderStatus =
   | "DRAFT"
@@ -13,6 +12,12 @@ export type ManufacturingOrderStatus =
   | "IN_PROGRESS"
   | "DONE"
   | "CANCELLED";
+
+export const OPEN_MO_STATUSES: readonly ManufacturingOrderStatus[] = [
+  "DRAFT",
+  "CONFIRMED",
+  "IN_PROGRESS",
+];
 
 export type BomComponentResponse = {
   id: number;
@@ -36,10 +41,9 @@ export type BomResponse = {
   uom: string;
   status: BomStatus;
   components: BomComponentResponse[];
-  deletedAt: string | null;
-  deletedBy: string | null;
-  updatedAt: string;
 };
+
+export type MoMoney = { amount: number; currency: string };
 
 export type MoComponentLineResponse = {
   id: number;
@@ -48,22 +52,50 @@ export type MoComponentLineResponse = {
   productName: string;
   theoreticalQty: number;
   consumedQty: number;
-  scrapQty: number;
+  scrappedQty: number;
+  consumptionRecorded: boolean;
   uom: string;
 };
 
-/** Documented scrap entry — libro; never physical delete */
-export type ComponentScrapEntryResponse = {
+export type MoMaterialEntryKind = "CONSUMPTION" | "SCRAP";
+
+export type MoMaterialEntry = {
   id: number;
-  manufacturingOrderId: number;
+  componentLineId: number;
   productId: number;
   productSku: string;
   productName: string;
-  qty: number;
   uom: string;
-  reason: string;
+  kind: MoMaterialEntryKind;
+  quantity: number;
+  unitCost: MoMoney;
+  totalCost: MoMoney;
+  reason: string | null;
   recordedAt: string;
   recordedBy: string;
+};
+
+export type MoLineCost = {
+  componentLineId: number;
+  plannedUnitCost: MoMoney;
+  plannedCost: MoMoney;
+  consumptionCost: MoMoney;
+  scrapCost: MoMoney;
+  actualCost: MoMoney;
+  variance: MoMoney;
+  quantityVariance: number;
+};
+
+export type MoCostComparison = {
+  plannedCost: MoMoney;
+  consumptionCost: MoMoney;
+  scrapCost: MoMoney;
+  actualCost: MoMoney;
+  variance: MoMoney;
+  variancePercent: number | null;
+  plannedUnitCost: MoMoney;
+  actualUnitCost: MoMoney;
+  lines: MoLineCost[];
 };
 
 export type ManufacturingOrderResponse = {
@@ -78,13 +110,50 @@ export type ManufacturingOrderResponse = {
   qtyProduced: number;
   uom: string;
   status: ManufacturingOrderStatus;
+  warehouseId: number;
   warehouseCode: string;
-  scheduledAt: string;
+  notes: string | null;
+  legalEntityId: number | null;
+  cycle: number | null;
+  cycleLabel: string | null;
+  clientId: number | null;
+  salesOrderRef: string | null;
+  createdAt: string | null;
+  confirmedAt: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  cancelledAt: string | null;
+  cancellable: boolean;
+  componentsConsumed: boolean;
   components: MoComponentLineResponse[];
-  scraps: ComponentScrapEntryResponse[];
+  materialEntries: MoMaterialEntry[];
+  costComparison: MoCostComparison | null;
 };
+
+export type ReviseMoRequest = {
+  quantityToProduce: number;
+  notes: string | null;
+  cycle: number | null;
+  clientId: number | null;
+  salesOrderRef: string | null;
+};
+
+export type CreateMoRequest = ReviseMoRequest & {
+  code: string;
+  bomId: number;
+  warehouseId: number;
+  legalEntityId: number | null;
+};
+
+export type MoMaterialEntryRequest = {
+  componentLineId: number;
+  quantity: number;
+  reason: string | null;
+};
+
+export type MoCycle = { value: number; label: string };
+
+export type MoTransition = "confirm" | "start" | "consume" | "produce" | "cancel";
 
 export type MrpHubSummary = {
   bomActive: number;
@@ -171,17 +240,13 @@ export type CreateBomRequest = {
 };
 
 export type BomListQuery = {
+  productId?: number;
   search?: string;
   includeRetired?: boolean;
 };
 
 export type MoListQuery = {
   search?: string;
+  legalEntityId?: number;
   status?: ManufacturingOrderStatus | "OPEN" | "ALL";
-};
-
-export type RecordComponentScrapRequest = {
-  productId: number;
-  qty: number;
-  reason: string;
 };

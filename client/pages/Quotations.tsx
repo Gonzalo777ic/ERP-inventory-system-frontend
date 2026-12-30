@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Eye, FileText, Edit, Send, XCircle, AlertTriangle, Trash2, GitCompareArrows } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { toast } from "react-hot-toast";
+import { toast } from "@/hooks/use-toast";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -19,7 +19,11 @@ import {
 } from "@/api/services/quotation"; 
 
 import { http } from "@/api/http";
+import { readApiError } from "@/lib/apiError";
+import { QueryErrorState } from "@/components/QueryErrorState";
+import { formatCurrency } from "@/utils/format";
 import { useAuth } from "@/hooks/useAuth";
+import { readRoles } from "@/store/auth";
 import { Quotation, QuotationPayload } from "@/types/index";
 import { QuotationFormSupplier } from "@/components/forms/QuotationFormSupplier";
 import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
@@ -30,14 +34,14 @@ const Quotations: React.FC = () => {
   const queryClient = useQueryClient();
 
 
-  const userRoles = (user as any)?.["https://valeerp.local/roles"] || [];
+  const userRoles = readRoles(user);
   const isSupplier = userRoles.some((r: string) => r.includes("PROVEEDOR") || r.includes("SUPPLIER"));
-  const { data: supplierLink } = useQuery({
+  const supplierLinkQuery = useQuery({
     queryKey: ["supplier-account-me"],
     queryFn: async () => (await http.get<{ supplierId: number | null }>("/procurement/supplier-accounts/me")).data,
     enabled: isSupplier,
   });
-  const supplierId = supplierLink?.supplierId ?? null; 
+  const supplierId = supplierLinkQuery.data?.supplierId ?? null;
 
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -49,11 +53,12 @@ const Quotations: React.FC = () => {
 
 
   const queryParams = isSupplier && supplierId ? { supplierId } : undefined;
-  const { data: quotations, isLoading } = useQuery({ 
+  const quotationsQuery = useQuery({
       queryKey: ['quotations', queryParams], 
       queryFn: () => getQuotations(queryParams),
       enabled: !isSupplier || supplierId != null,
   });
+  const { data: quotations, isLoading } = quotationsQuery;
 
 
   const createMutation = useMutation({
@@ -63,7 +68,7 @@ const Quotations: React.FC = () => {
           queryClient.invalidateQueries({ queryKey: ['quotations'] });
           setIsCreateOpen(false);
       },
-      onError: () => toast.error("Error al crear la cotización")
+      onError: (error) => toast.error(readApiError(error, "Error al crear la cotización"))
   });
 
   const updateMutation = useMutation({
@@ -73,7 +78,7 @@ const Quotations: React.FC = () => {
           queryClient.invalidateQueries({ queryKey: ['quotations'] });
           setEditingQuotation(null);
       },
-      onError: () => toast.error("Error al actualizar")
+      onError: (error) => toast.error(readApiError(error, "Error al actualizar"))
   });
 
   const statusMutation = useMutation({
@@ -87,7 +92,7 @@ const Quotations: React.FC = () => {
           setConfirmSendId(null);
           setConfirmCancelId(null);
       },
-      onError: () => toast.error("No se pudo cambiar el estado")
+      onError: (error) => toast.error(readApiError(error, "No se pudo cambiar el estado"))
   });
 
 
@@ -142,13 +147,13 @@ const Quotations: React.FC = () => {
       }
 
       return (
-          <Button variant="ghost" size="sm" onClick={() => toast("Esta cotización es de solo lectura.")}>
+          <Button variant="ghost" size="sm" onClick={() => toast.info("Esta cotización es de solo lectura.")}>
               <FileText className="w-4 h-4 mr-2"/> Ver Detalle
           </Button>
       );
   };
 
-  if (isLoading) return <div className="p-8 text-center animate-pulse">Cargando cotizaciones...</div>;
+  if (isLoading || supplierLinkQuery.isLoading) return <div className="p-8 text-center animate-pulse">Cargando cotizaciones...</div>;
 
   return (
     <div className="p-8 space-y-6">
@@ -164,7 +169,7 @@ const Quotations: React.FC = () => {
               </Link>
             </Button>
           )}
-          {isSupplier && supplierId == null && (
+          {isSupplier && supplierId == null && !supplierLinkQuery.isError && (
             <p className="text-sm text-muted-foreground">Tu usuario no está vinculado a un proveedor. El vínculo se registra en abastecimiento.</p>
           )}
           
@@ -182,6 +187,7 @@ const Quotations: React.FC = () => {
                       <QuotationFormSupplier 
                           supplierId={supplierId} 
                           isLoading={createMutation.isPending}
+                          submitError={createMutation.error}
                           onSubmit={(data) => createMutation.mutate(data)} 
                       />
                   </DialogContent>
@@ -193,6 +199,21 @@ const Quotations: React.FC = () => {
       <Card>
         <CardHeader><CardTitle>Historial de Cotizaciones</CardTitle></CardHeader>
         <CardContent>
+          {supplierLinkQuery.isError ? (
+            <QueryErrorState
+              title="No se pudo verificar el vínculo con el proveedor"
+              error={supplierLinkQuery.error}
+              retrying={supplierLinkQuery.isFetching}
+              onRetry={() => void supplierLinkQuery.refetch()}
+            />
+          ) : quotationsQuery.isError ? (
+            <QueryErrorState
+              title="No se pudieron cargar las cotizaciones"
+              error={quotationsQuery.error}
+              retrying={quotationsQuery.isFetching}
+              onRetry={() => void quotationsQuery.refetch()}
+            />
+          ) : (
             <Table>
                 <TableHeader>
                     <TableRow>
@@ -226,7 +247,7 @@ const Quotations: React.FC = () => {
                                     {q.status}
                                 </Badge>
                             </TableCell>
-                            <TableCell>${q.totalEstimated?.toFixed(2)}</TableCell>
+                            <TableCell>{formatCurrency(q.totalEstimated, q.currency)}</TableCell>
                             <TableCell>
                                 {renderActions(q)}
                             </TableCell>
@@ -234,6 +255,7 @@ const Quotations: React.FC = () => {
                     ))}
                 </TableBody>
             </Table>
+          )}
         </CardContent>
       </Card>
 
@@ -248,6 +270,7 @@ const Quotations: React.FC = () => {
                       supplierId={supplierId ?? editingQuotation.supplier.id}
                       initialData={editingQuotation} 
                       isLoading={updateMutation.isPending}
+                      submitError={updateMutation.error}
                       onSubmit={(data) => updateMutation.mutate(data)}
                   />
               )}

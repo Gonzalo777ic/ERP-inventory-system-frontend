@@ -1,4 +1,6 @@
 import { http } from '../http';
+import { mapPage, pageFetcher } from '../pagination';
+import type { PageFetcher } from '@/types/pagination';
 import { Product, ProductListItem } from '../../types';
 
 type ProductWire = {
@@ -62,6 +64,11 @@ export const getProducts = async (): Promise<ProductListItem[]> => {
 };
 
 
+
+const fetchProductPage = pageFetcher<ProductWire>(http, `${API_BASE_URL}/page`);
+
+export const getProductsPage: PageFetcher<ProductListItem> = async (query) =>
+    mapPage(await fetchProductPage(query), toListItem);
 
 export const createProduct = async (productData: Omit<Product, 'id'>): Promise<Product> => {
 

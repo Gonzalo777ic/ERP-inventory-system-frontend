@@ -1,8 +1,9 @@
+import { readApiError } from "@/lib/apiError";
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { SaleService } from "@/api/services/saleService";
 import { SaleReturnService } from "@/api/services/saleReturnService";
-import { Sale, SaleReturn } from "@/types/store";
+import { Sale, SaleReturn, type SalesDocument } from "@/types/store";
 import { SaleReturnForm } from "@/components/forms/SaleReturnForm"; 
 
 
@@ -30,7 +31,7 @@ export default function SaleReturnDetailPage() {
     
 
 
-    const [selectedDoc, setSelectedDoc] = useState<any | null>(null);
+    const [selectedDoc, setSelectedDoc] = useState<SalesDocument | null>(null);
 
     useEffect(() => {
         if (id) loadData();
@@ -47,9 +48,9 @@ export default function SaleReturnDetailPage() {
             setSale(saleData);
             const returnsData = await SaleReturnService.getBySale(saleId);
             setReturns(returnsData);
-        } catch (error: any) {
+        } catch (error) {
             console.error("Error", error);
-            setErrorMsg(error.message || "Error al cargar datos");
+            setErrorMsg(readApiError(error, "Error al cargar datos"));
         } finally {
             setLoading(false);
         }

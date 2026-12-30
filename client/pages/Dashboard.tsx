@@ -1,88 +1,160 @@
-import { useEffect, useMemo, useState } from "react";
-import { getDashboardData, getLowStockProducts } from "../api/services/metrics";
-import { formatCurrency } from "../utils/format";
-import { Product } from "../types";
-import { ResponsiveContainer, AreaChart, Area, Tooltip, XAxis, YAxis, CartesianGrid } from "recharts";
+import { useMemo } from "react";
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { LayoutDashboard, Loader2, RotateCcw, Settings2 } from "lucide-react";
+import { SERVICE_LABELS, type ServiceSource } from "@/api/serviceClient";
+import {
+  DashboardKpiService,
+  dashboardKpiKeys,
+  sourceOfWidget,
+  widgetsFor,
+} from "@/api/services/dashboardKpiService";
+import {
+  DASHBOARD_SETTINGS_PATH,
+  DashboardLayoutService,
+  dashboardLayoutKeys,
+  orderedWidgetCodes,
+} from "@/api/services/dashboardLayoutService";
+import { DashboardWidgetCard, type WidgetState } from "@/components/dashboard/DashboardWidgetCard";
+import { widgetView } from "@/components/dashboard/dashboardWidgets";
+import { PermissionGuard } from "@/components/PermissionGuard";
+import { QueryErrorState } from "@/components/QueryErrorState";
+import { Button } from "@/components/ui/button";
+import { PERMISSIONS } from "@/hooks/useAccess";
+import { useActiveCompany } from "@/hooks/useActiveCompany";
+
+const CATALOG_STALE_MS = 5 * 60 * 1000;
+const KPI_STALE_MS = 60_000;
+
+function useServiceKpis(source: ServiceSource, codes: string[]) {
+  const requested = widgetsFor(source, codes);
+  const query = useQuery({
+    queryKey: dashboardKpiKeys.widgets(source, requested),
+    queryFn: () => DashboardKpiService.kpis(source, requested),
+    enabled: requested.length > 0,
+    staleTime: KPI_STALE_MS,
+    retry: false,
+  });
+  return { source, query, active: requested.length > 0 };
+}
 
 export default function Dashboard() {
-  const [kpis, setKpis] = useState({ products: 0, salesToday: 0, revenueToday: 0 });
-  const [trend, setTrend] = useState<{ date: string; value: number }[]>([]);
-  const [lowStock, setLowStock] = useState<Product[]>([]);
+  const { companyId, company } = useActiveCompany();
+  const layoutQuery = useQuery({
+    queryKey: dashboardLayoutKeys.current,
+    queryFn: DashboardLayoutService.current,
+    enabled: companyId != null,
+  });
+  const catalogQuery = useQuery({
+    queryKey: dashboardLayoutKeys.widgets,
+    queryFn: DashboardLayoutService.widgets,
+    staleTime: CATALOG_STALE_MS,
+    retry: false,
+  });
 
-  useEffect(() => {
-    getDashboardData().then((d) => {
-      setKpis({ products: d.products, salesToday: d.salesToday, revenueToday: d.revenueToday });
-      setTrend(d.salesTrend);
-    });
-    getLowStockProducts().then(setLowStock);
-  }, []);
+  const codes = useMemo(() => [...new Set(orderedWidgetCodes(layoutQuery.data?.widgets ?? []))], [layoutQuery.data]);
+  const labels = useMemo(
+    () => new Map((catalogQuery.data ?? []).map((option) => [option.code, option.label])),
+    [catalogQuery.data],
+  );
+  const services = {
+    commercial: useServiceKpis("commercial", codes),
+    inventory: useServiceKpis("inventory", codes),
+  };
+  const active = Object.values(services).filter((service) => service.active);
+  const refreshing = active.some(({ query }) => query.isFetching);
 
-  const chartData = useMemo(() => trend, [trend]);
+  const stateOf = (code: string): WidgetState => {
+    const source = sourceOfWidget(code);
+    if (!source) return { status: "ready", kpi: undefined };
+    const { query } = services[source];
+    if (query.data) return { status: "ready", kpi: query.data.find((kpi) => kpi.code === code) };
+    return query.isError ? { status: "error" } : { status: "loading" };
+  };
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold">Panel general</h1>
-        <p className="text-sm text-muted-foreground">Resumen de inventario y ventas de hoy</p>
+    <div className="space-y-6 p-6">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="space-y-1">
+          <div className="flex items-center gap-3">
+            <LayoutDashboard className="h-6 w-6 text-primary" aria-hidden />
+            <h1 className="text-3xl font-bold tracking-tight">Panel general</h1>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Indicadores configurados para tu rol{company ? ` en ${company.legalName}` : ""}.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          {active.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={refreshing}
+              onClick={() => active.forEach(({ query }) => void query.refetch())}
+            >
+              {refreshing ? (
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              ) : (
+                <RotateCcw className="h-5 w-5" aria-hidden />
+              )}
+              Actualizar
+            </Button>
+          ) : null}
+          <PermissionGuard permission={PERMISSIONS.dashboardWrite}>
+            <Button asChild>
+              <Link to={DASHBOARD_SETTINGS_PATH}>
+                <Settings2 className="h-5 w-5" aria-hidden />
+                Configurar tablero
+              </Link>
+            </Button>
+          </PermissionGuard>
+        </div>
       </div>
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <KpiCard title="Productos" value={kpis.products.toString()} subtitle="Totales en catálogo" />
-        <KpiCard title="Ventas (hoy)" value={kpis.salesToday.toString()} subtitle="Transacciones registradas" />
-        <KpiCard title="Ingresos (hoy)" value={formatCurrency(kpis.revenueToday)} subtitle="Monto total" />
-      </section>
-
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 rounded-xl border bg-card p-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold">Tendencia de ventas (últimos 14 días)</h3>
-          </div>
-          <div className="h-60">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 10, right: 24, bottom: 0, left: 0 }}>
-                <defs>
-                  <linearGradient id="colorSales" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#059669" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#059669" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Area type="monotone" dataKey="value" stroke="#059669" fillOpacity={1} fill="url(#colorSales)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+      {companyId == null ? (
+        <EmptyDashboard message="Necesitas una compañía activa para ver el tablero." />
+      ) : layoutQuery.isLoading ? (
+        <div className="flex items-center justify-center gap-3 py-16 text-muted-foreground" role="status">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden /> Cargando tablero…
         </div>
-        <div className="rounded-xl border bg-card p-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold">Alertas de stock bajo</h3>
-          </div>
-          <ul className="mt-4 space-y-3">
-            {lowStock.length === 0 && <li className="text-sm text-muted-foreground">Sin alertas por ahora</li>}
-            {lowStock.map((p) => (
-              <li key={p.id} className="flex items-center justify-between text-sm">
-                <span className="truncate pr-2">{p.title}</span>
-                <span className="inline-flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs">{p.stock} uds</span>
-                  <span className="text-muted-foreground">{formatCurrency(p.price)}</span>
-                </span>
-              </li>
+      ) : layoutQuery.isError ? (
+        <QueryErrorState
+          title="No se pudo cargar la configuración del tablero."
+          error={layoutQuery.error}
+          retrying={layoutQuery.isFetching}
+          onRetry={() => void layoutQuery.refetch()}
+        />
+      ) : codes.length === 0 ? (
+        <EmptyDashboard message="Tu rol no tiene indicadores configurados en el tablero." />
+      ) : (
+        <>
+          {active
+            .filter(({ query }) => query.isError)
+            .map(({ source, query }) => (
+              <QueryErrorState
+                key={source}
+                title={`No se pudieron cargar los indicadores de ${SERVICE_LABELS[source]}.`}
+                error={query.error}
+                retrying={query.isFetching}
+                onRetry={() => void query.refetch()}
+              />
             ))}
-          </ul>
-        </div>
-      </section>
+          <div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
+            {codes.map((code) => (
+              <DashboardWidgetCard
+                key={code}
+                code={code}
+                title={labels.get(code) ?? widgetView(code).label}
+                state={stateOf(code)}
+              />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-function KpiCard({ title, value, subtitle }: { title: string; value: string; subtitle: string }) {
-  return (
-    <div className="rounded-xl border bg-card p-4">
-      <div className="text-sm text-muted-foreground">{title}</div>
-      <div className="mt-2 text-2xl font-semibold">{value}</div>
-      <div className="text-xs text-muted-foreground">{subtitle}</div>
-    </div>
-  );
+function EmptyDashboard({ message }: { message: string }) {
+  return <p className="rounded-lg border border-border bg-card py-10 text-center text-muted-foreground">{message}</p>;
 }

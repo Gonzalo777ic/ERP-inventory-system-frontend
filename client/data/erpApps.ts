@@ -135,18 +135,18 @@ export const ERP_APPS: readonly ErpAppDefinition[] = [
   {
     id: "rrhh",
     name: "RRHH",
-    description: "Empleados de la entidad legal",
-    path: "/hr/employees",
+    description: "Empleados, contratos y suspensiones laborales",
+    path: "/hr/suspensions",
     icon: Briefcase,
     stub: false,
   },
   {
     id: "proyectos",
     name: "Proyectos",
-    description: "Tareas y partes de horas",
-    path: "/apps/proyectos",
+    description: "Tareas, horas y presupuesto",
+    path: "/projects",
     icon: FolderKanban,
-    stub: true,
+    stub: false,
   },
   {
     id: "pos",

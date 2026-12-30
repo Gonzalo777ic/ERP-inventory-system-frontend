@@ -1,7 +1,7 @@
 /**
  * Stock operations DTOs for Inventario UI (dashboard, pickings, cycle counts).
- * Shapes mirror inventory-service stock/picking/adjustment projections when available.
- * Quantities are always server/mock-provided — the client must not recompute them.
+ * Shapes mirror inventory-service stock, picking and cycle-count DTOs.
+ * Quantities come from the API — the client must not recompute them.
  */
 
 /** Alineado con inventory `OperationType`. */
@@ -88,12 +88,12 @@ export const CYCLE_COUNT_STATUS_BADGE: Record<
 /** On-hand quant row as returned by stock read API. */
 export interface StockQuantResponse {
   id: number;
-  productId: number;
+  productId: number | null;
   productSku: string;
   productName: string;
-  warehouseId: number;
+  warehouseId: number | null;
   warehouseCode: string;
-  locationId: number;
+  locationId: number | null;
   locationCode: string;
   locationKind: LocationKind;
   lotNumber: string | null;
@@ -126,9 +126,11 @@ export interface PickingLineResponse {
   productSku: string;
   productName: string;
   lotNumber: string | null;
-  demandQty: number;
-  reservedQty: number;
-  doneQty: number;
+  serialNumber?: string | null;
+  sourceLocationId?: number | null;
+  destinationLocationId?: number | null;
+  quantity: number;
+  reserved: boolean;
   uom: string;
 }
 
@@ -137,6 +139,8 @@ export interface PickingResponse {
   name: string;
   operationType: OperationType;
   status: PickingStatus;
+  sourceWarehouseId: number | null;
+  destinationWarehouseId: number | null;
   sourceLocationCode: string;
   destLocationCode: string;
   warehouseCode: string;
@@ -145,16 +149,14 @@ export interface PickingResponse {
   doneAt: string | null;
   cancelledAt: string | null;
   lines: PickingLineResponse[];
-  totalDemandQty: number;
-  totalDoneQty: number;
 }
 
 export interface CycleCountLineResponse {
   id: number;
   productId: number;
+  inventoryItemId: number;
   productSku: string;
   productName: string;
-  lotNumber: string | null;
   theoreticalQty: number;
   countedQty: number | null;
   /** Server-computed variance after count; null while open */
@@ -165,10 +167,12 @@ export interface CycleCountLineResponse {
 export interface CycleCountResponse {
   id: number;
   name: string;
+  warehouseId: number;
   warehouseCode: string;
-  locationCode: string;
   status: CycleCountStatus;
+  notes: string | null;
   createdAt: string;
+  startedAt: string | null;
   completedAt: string | null;
   cancelledAt: string | null;
   lines: CycleCountLineResponse[];
@@ -190,6 +194,8 @@ export interface StockAdjustmentEntryPoint {
   path: string;
 }
 
+export const OPEN_PICKING_STATUSES: readonly PickingStatus[] = ["DRAFT", "CONFIRMED"];
+
 export interface PickingListQuery {
   search?: string;
   status?: PickingStatus | "OPEN";
@@ -203,6 +209,7 @@ export interface CreatePickingLinePayload {
   serialNumber?: string | null;
   sourceLocationId?: number | null;
   destinationLocationId?: number | null;
+  expirationDate?: string | null;
 }
 
 export interface CreatePickingPayload {
@@ -213,6 +220,20 @@ export interface CreatePickingPayload {
   destinationWarehouseId?: number | null;
   notes?: string | null;
   lines: CreatePickingLinePayload[];
+}
+
+export const OPEN_CYCLE_COUNT_STATUSES: readonly CycleCountStatus[] = ["DRAFT", "IN_PROGRESS"];
+
+/** Column limits of the cycle count aggregate. */
+export const CYCLE_COUNT_CODE_MAX_LENGTH = 40;
+export const CYCLE_COUNT_NOTES_MAX_LENGTH = 255;
+
+export interface CreateCycleCountPayload {
+  companyId: number;
+  code: string;
+  warehouseId: number;
+  notes?: string | null;
+  lines: Array<{ productId: number; inventoryItemId: number }>;
 }
 
 export interface CycleCountListQuery {

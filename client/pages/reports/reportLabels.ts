@@ -1,9 +1,17 @@
 import type { BadgeProps } from "../../components/ui/badge";
 import type { ReportMoney } from "../../types/reports";
-import { formatCurrency } from "../../utils/format";
+import { formatCurrency, formatDate } from "../../utils/format";
+
+export const REPORTS_STALE_TIME_MS = 30_000;
 
 export function formatReportMoney(m: ReportMoney): string {
   return formatCurrency(m.amount, m.currency);
+}
+
+/** Interpreta una fecha yyyy-MM-dd en hora local. */
+export function formatReportDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return formatDate(new Date(year, month - 1, day));
 }
 
 export function formatReportInstant(iso: string): string {

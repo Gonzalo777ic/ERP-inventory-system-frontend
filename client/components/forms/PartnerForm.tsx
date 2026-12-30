@@ -1,67 +1,67 @@
-import React from "react";
+import { FormGuard } from "@/components/FormErrorSummary";
+import { confirmDiscardChanges } from "@/hooks/useUnsavedChanges";
+import type { ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
-import { PartnerService } from "../../api/services/partnerService";
+import { toast } from "@/hooks/use-toast";
+import { readCommercialError } from "../../api/services/commercialApi";
+import { crmQueryKeys } from "../../api/services/crmService";
+import { PartnerService, partnerQueryKeys } from "../../api/services/partnerService";
+import { salesCommercialQueryKeys } from "../../api/services/salesCommercialService";
 import {
-  PARTNER_DOCUMENT_TYPES,
-  PARTNER_DOCUMENT_TYPE_LABELS,
-  PARTNER_TYPES,
-  PARTNER_TYPE_LABELS,
+  partnerPrimaryAddress,
+  type PartnerDocumentType,
+  type PartnerFields,
   type PartnerResponse,
   type PartnerType,
 } from "../../types/partner";
+import { CommercialErrorState } from "../commercial/CommercialErrorState";
 import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
-import { Switch } from "../ui/switch";
+import { SearchableDropdown } from "../ui/searchable-dropdown";
 
-const PARTNER_TYPES_MIN = 1;
+const NAME_MAX_LENGTH = 200;
+const DOCUMENT_MAX_LENGTH = 64;
+const EMAIL_MAX_LENGTH = 120;
+const PHONE_MAX_LENGTH = 60;
+const ADDRESS_MAX_LENGTH = 240;
+const CATALOG_STALE_MS = 5 * 60_000;
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => (v === "" ? null : v));
 
 const PartnerFormSchema = z.object({
-  displayName: z
+  name: z
     .string()
     .trim()
     .min(2, "El nombre debe tener al menos 2 caracteres.")
-    .max(160),
-  isCompany: z.boolean(),
-  types: z
-    .array(z.enum(PARTNER_TYPES))
-    .min(PARTNER_TYPES_MIN, "Selecciona al menos un tipo."),
-  documentType: z.enum(PARTNER_DOCUMENT_TYPES).nullable(),
+    .max(NAME_MAX_LENGTH),
+  tradeName: optionalText(NAME_MAX_LENGTH),
+  partnerType: z.string().min(1, "Selecciona un tipo."),
+  documentType: z.string().min(1, "Selecciona un tipo de documento."),
   documentNumber: z
     .string()
     .trim()
-    .max(32)
-    .transform((v) => (v === "" ? null : v)),
+    .min(1, "El número de documento es obligatorio.")
+    .max(DOCUMENT_MAX_LENGTH),
   email: z
     .string()
     .trim()
+    .max(EMAIL_MAX_LENGTH)
     .refine((v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
       message: "Correo inválido.",
     })
     .transform((v) => (v === "" ? null : v)),
-  phone: z
-    .string()
-    .trim()
-    .max(40)
-    .transform((v) => (v === "" ? null : v)),
-  primaryAddress: z
-    .string()
-    .trim()
-    .max(240)
-    .transform((v) => (v === "" ? null : v)),
+  phone: optionalText(PHONE_MAX_LENGTH),
+  primaryAddress: optionalText(ADDRESS_MAX_LENGTH),
 });
 
 type PartnerFormInput = z.input<typeof PartnerFormSchema>;
@@ -74,10 +74,10 @@ interface PartnerFormProps {
 }
 
 const emptyValues: PartnerFormInput = {
-  displayName: "",
-  isCompany: false,
-  types: ["CUSTOMER"],
-  documentType: null,
+  name: "",
+  tradeName: "",
+  partnerType: "",
+  documentType: "",
   documentNumber: "",
   email: "",
   phone: "",
@@ -91,227 +91,207 @@ export default function PartnerForm({
 }: PartnerFormProps) {
   const queryClient = useQueryClient();
   const isEditMode = !!initialData;
+  const initialAddress = initialData ? partnerPrimaryAddress(initialData)?.line ?? null : null;
+
+  const typesQuery = useQuery({
+    queryKey: partnerQueryKeys.types(),
+    queryFn: () => PartnerService.listTypes(),
+    staleTime: CATALOG_STALE_MS,
+  });
+  const documentTypesQuery = useQuery({
+    queryKey: partnerQueryKeys.documentTypes(),
+    queryFn: () => PartnerService.listDocumentTypes(),
+    staleTime: CATALOG_STALE_MS,
+  });
 
   const form = useForm<PartnerFormInput, unknown, PartnerFormOutput>({
     resolver: zodResolver(PartnerFormSchema),
     defaultValues: initialData
       ? {
-          displayName: initialData.displayName,
-          isCompany: initialData.isCompany,
-          types: [...initialData.types],
-          documentType: initialData.documentType,
+          name: initialData.name,
+          tradeName: initialData.tradeName ?? "",
+          partnerType: initialData.partnerType,
+          documentType: initialData.documentType ?? "",
           documentNumber: initialData.documentNumber ?? "",
           email: initialData.email ?? "",
           phone: initialData.phone ?? "",
-          primaryAddress: initialData.primaryAddress ?? "",
+          primaryAddress: initialAddress ?? "",
         }
       : emptyValues,
   });
 
-  const selectedTypes = form.watch("types");
-
   const mutation = useMutation({
     mutationFn: (values: PartnerFormOutput) => {
-      const payload = {
-        displayName: values.displayName,
-        isCompany: values.isCompany,
-        types: values.types as PartnerType[],
-        documentType: values.documentType,
+      const fields: PartnerFields = {
+        partnerType: values.partnerType as PartnerType,
+        name: values.name,
+        tradeName: values.tradeName,
+        documentType: values.documentType as PartnerDocumentType,
         documentNumber: values.documentNumber,
         email: values.email,
         phone: values.phone,
-        primaryAddress: values.primaryAddress,
       };
-      return isEditMode && initialData
-        ? PartnerService.update(initialData.id, payload)
-        : PartnerService.create(payload);
+      if (initialData) {
+        const addressChanged = values.primaryAddress !== initialAddress;
+        return PartnerService.update(initialData.id, {
+          ...fields,
+          primaryAddressLine: addressChanged ? values.primaryAddress ?? "" : null,
+        });
+      }
+      return PartnerService.create({
+        ...fields,
+        addresses: values.primaryAddress
+          ? [{ line: values.primaryAddress, primary: true }]
+          : [],
+      });
     },
     onSuccess: () => {
-      toast.success(
-        isEditMode ? "Partner actualizado." : "Partner creado.",
-      );
-      queryClient.invalidateQueries({ queryKey: ["partners"] });
+      toast.success(isEditMode ? "Partner actualizado." : "Partner creado.");
+      queryClient.invalidateQueries({ queryKey: partnerQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: ["sales-clients"] });
+      queryClient.invalidateQueries({ queryKey: ["clients-reference"] });
+      queryClient.invalidateQueries({ queryKey: crmQueryKeys.opportunities() });
+      queryClient.invalidateQueries({ queryKey: salesCommercialQueryKeys.all });
       onSuccess();
-      onClose();
-    },
-    onError: (error: unknown) => {
-      const message =
-        error instanceof Error
-          ? error.message
-          : `No se pudo ${isEditMode ? "actualizar" : "crear"} el partner.`;
-      toast.error(message);
     },
   });
 
-  const toggleType = (type: PartnerType, checked: boolean) => {
-    const current = form.getValues("types");
-    const next = checked
-      ? Array.from(new Set([...current, type]))
-      : current.filter((t) => t !== type);
-    form.setValue("types", next, { shouldValidate: true });
-  };
+  const errors = form.formState.errors;
+  const disabled = mutation.isPending;
+
+  if (typesQuery.isLoading || documentTypesQuery.isLoading) {
+    return (
+      <div className="flex items-center justify-center py-10 text-muted-foreground">
+        <Loader2 className="h-8 w-8 animate-spin" />
+        <span className="ml-3">Cargando formulario…</span>
+      </div>
+    );
+  }
+
+  const failedCatalog = typesQuery.isError
+    ? typesQuery
+    : documentTypesQuery.isError
+      ? documentTypesQuery
+      : null;
+  if (failedCatalog) {
+    return (
+      <CommercialErrorState
+        error={failedCatalog.error}
+        fallback="Error al cargar los catálogos del partner."
+        retrying={failedCatalog.isFetching}
+        onRetry={() => void failedCatalog.refetch()}
+      />
+    );
+  }
+
+  const textField = (
+    field: Exclude<keyof PartnerFormInput, "partnerType" | "documentType">,
+    label: string,
+    placeholder: string,
+    type = "text",
+  ) => (
+    <Field id={`partner-${field}`} label={label} error={errors[field]?.message}>
+      <Input
+        id={`partner-${field}`}
+        type={type}
+        placeholder={placeholder}
+        disabled={disabled}
+        {...form.register(field)}
+      />
+    </Field>
+  );
 
   return (
     <form
       className="space-y-4"
       onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
     >
-      <div className="space-y-2">
-        <Label htmlFor="partner-displayName">Nombre</Label>
-        <Input
-          id="partner-displayName"
-          placeholder="Persona o razón social"
-          disabled={mutation.isPending}
-          {...form.register("displayName")}
-        />
-        {form.formState.errors.displayName && (
-          <p className="text-sm text-destructive">
-            {form.formState.errors.displayName.message}
-          </p>
-        )}
-      </div>
-
-      <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-        <div className="space-y-0.5">
-          <Label htmlFor="partner-isCompany">Es empresa</Label>
-          <p className="text-xs text-muted-foreground">
-            Activa si la ficha es persona jurídica.
-          </p>
-        </div>
-        <Switch
-          id="partner-isCompany"
-          checked={form.watch("isCompany")}
-          onCheckedChange={(checked) => form.setValue("isCompany", checked)}
-          disabled={mutation.isPending}
-        />
-      </div>
-
-      <fieldset className="space-y-2">
-        <LegendLabel>Tipos</LegendLabel>
-        <div className="grid grid-cols-2 gap-3">
-          {PARTNER_TYPES.map((type) => (
-            <label
-              key={type}
-              className="flex items-center gap-2 text-sm text-foreground"
-            >
-              <Checkbox
-                checked={selectedTypes.includes(type)}
-                onCheckedChange={(value) =>
-                  toggleType(type, value === true)
-                }
-                disabled={mutation.isPending}
-              />
-              {PARTNER_TYPE_LABELS[type]}
-            </label>
-          ))}
-        </div>
-        {form.formState.errors.types && (
-          <p className="text-sm text-destructive">
-            {form.formState.errors.types.message}
-          </p>
-        )}
-      </fieldset>
+      <FormGuard form={form} submitError={mutation.error} />
+      {textField("name", "Nombre", "Persona o razón social")}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label>Tipo de documento</Label>
-          <Select
-            value={form.watch("documentType") ?? "NONE"}
+        {textField("tradeName", "Nombre comercial", "Opcional")}
+        <Field id="partner-type" label="Tipo" error={errors.partnerType?.message}>
+          <SearchableDropdown<string>
+            id="partner-type"
+            options={(typesQuery.data ?? []).map((item) => ({
+              value: item.key,
+              label: item.label,
+              keywords: item.key,
+            }))}
+            value={form.watch("partnerType")}
             onValueChange={(value) =>
-              form.setValue(
-                "documentType",
-                value === "NONE"
-                  ? null
-                  : (value as (typeof PARTNER_DOCUMENT_TYPES)[number]),
-              )
+              form.setValue("partnerType", value, { shouldValidate: true })
             }
-            disabled={mutation.isPending}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Sin documento" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="NONE">Sin documento</SelectItem>
-              {PARTNER_DOCUMENT_TYPES.map((code) => (
-                <SelectItem key={code} value={code}>
-                  {PARTNER_DOCUMENT_TYPE_LABELS[code]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="partner-documentNumber">N° documento</Label>
-          <Input
-            id="partner-documentNumber"
-            placeholder="DNI / RUC…"
-            disabled={mutation.isPending}
-            {...form.register("documentNumber")}
+            disabled={disabled}
           />
-        </div>
+        </Field>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="partner-email">Correo</Label>
-          <Input
-            id="partner-email"
-            type="email"
-            placeholder="correo@ejemplo.com"
-            disabled={mutation.isPending}
-            {...form.register("email")}
+        <Field id="partner-documentType" label="Tipo de documento" error={errors.documentType?.message}>
+          <SearchableDropdown<string>
+            id="partner-documentType"
+            options={(documentTypesQuery.data ?? []).map((item) => ({
+              value: item.key,
+              label: item.description,
+              keywords: item.key,
+            }))}
+            value={form.watch("documentType")}
+            onValueChange={(value) =>
+              form.setValue("documentType", value, { shouldValidate: true })
+            }
+            disabled={disabled}
           />
-          {form.formState.errors.email && (
-            <p className="text-sm text-destructive">
-              {form.formState.errors.email.message}
-            </p>
-          )}
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="partner-phone">Teléfono</Label>
-          <Input
-            id="partner-phone"
-            placeholder="+51 …"
-            disabled={mutation.isPending}
-            {...form.register("phone")}
-          />
-        </div>
+        </Field>
+        {textField("documentNumber", "N° documento", "DNI / RUC…")}
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="partner-address">Dirección principal</Label>
-        <Input
-          id="partner-address"
-          placeholder="Calle, distrito, ciudad"
-          disabled={mutation.isPending}
-          {...form.register("primaryAddress")}
-        />
+      <div className="grid gap-4 sm:grid-cols-2">
+        {textField("email", "Correo", "correo@ejemplo.com", "email")}
+        {textField("phone", "Teléfono", "+51 …")}
       </div>
+
+      {textField("primaryAddress", "Dirección principal", "Calle, distrito, ciudad")}
+
+      {mutation.isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {readCommercialError(
+            mutation.error,
+            `No se pudo ${isEditMode ? "actualizar" : "crear"} el partner.`,
+          )}
+        </p>
+      ) : null}
 
       <div className="flex justify-end gap-3 pt-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onClose}
-          disabled={mutation.isPending}
-        >
+        <Button type="button" variant="outline" onClick={() => void confirmDiscardChanges().then((ok) => ok && onClose())} disabled={disabled}>
           Cancelar
         </Button>
-        <Button type="submit" disabled={mutation.isPending} className="shadow-md">
-          {mutation.isPending && (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          )}
-          {isEditMode ? "Guardar cambios" : "Crear partner"}
+        <Button type="submit" disabled={disabled} className="shadow-md">
+          {disabled && <Loader2 className="h-4 w-4 animate-spin" />}
+          {mutation.isError ? "Reintentar" : isEditMode ? "Guardar cambios" : "Crear partner"}
         </Button>
       </div>
     </form>
   );
 }
 
-function LegendLabel({ children }: { children: React.ReactNode }) {
+function Field({
+  id,
+  label,
+  error,
+  children,
+}: {
+  id: string;
+  label: string;
+  error?: string;
+  children: ReactNode;
+}) {
   return (
-    <legend className="text-sm font-medium leading-none text-foreground">
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
       {children}
-    </legend>
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+    </div>
   );
 }

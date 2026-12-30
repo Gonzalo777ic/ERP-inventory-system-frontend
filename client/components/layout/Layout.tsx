@@ -1,4 +1,9 @@
+import { Fragment } from "react";
 import { Link, Outlet, useNavigate } from "react-router-dom";
+import { useActiveCompanyStore } from "@/store/activeCompany";
+import { ActiveCompanyGate, ActiveCompanySelector } from "./ActiveCompany";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { GlobalSearch } from "@/components/search/GlobalSearch";
 import { LayoutGrid, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useAuthStore } from "../../store/auth";
 import { ThemeToggle } from "./ThemeToggle";
@@ -14,15 +19,18 @@ import { Button } from "../ui/button";
 
 export default function Layout() {
   return (
-    <SidebarUiProvider>
-      <Shell />
-      <SidebarFlyout />
-    </SidebarUiProvider>
+    <ActiveCompanyGate>
+      <SidebarUiProvider>
+        <Shell />
+        <SidebarFlyout />
+      </SidebarUiProvider>
+    </ActiveCompanyGate>
   );
 }
 
 function Shell() {
   const { collapsed, toggleCollapsed } = useSidebarUi();
+  const companyId = useActiveCompanyStore((state) => state.companyId);
   const sidebarWidth = collapsed
     ? SIDEBAR_WIDTH_COLLAPSED_PX
     : SIDEBAR_WIDTH_EXPANDED_PX;
@@ -63,7 +71,9 @@ function Shell() {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header onToggleSidebar={toggleCollapsed} collapsed={collapsed} />
         <main className="flex-1 overflow-y-auto bg-background p-4 md:p-6">
-          <Outlet />
+          <Fragment key={companyId ?? "none"}>
+            <Outlet />
+          </Fragment>
         </main>
       </div>
     </div>
@@ -139,7 +149,9 @@ function Header({
           </div>
         </div>
 
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex min-w-0 items-center gap-3">
+          <GlobalSearch />
+          <ActiveCompanySelector />
           <Link
             to="/apps"
             className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
@@ -148,6 +160,7 @@ function Header({
             <LayoutGrid className="h-5 w-5 text-primary" />
             <span className="hidden md:inline">Apps</span>
           </Link>
+          <NotificationBell />
           <ThemeToggle />
           <div className="hidden items-center gap-3 border-l border-border pl-3 sm:flex">
             <div className="flex flex-col items-end">

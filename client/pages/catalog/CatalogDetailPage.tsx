@@ -1,9 +1,14 @@
+import { auditQueryKeys } from "@/api/services/auditService";
+import { AuditInfo, hasAuditFields } from "@/components/audit/AuditInfo";
+import { ChangeHistory } from "@/components/audit/ChangeHistory";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArrowLeft, Loader2, Package } from "lucide-react";
-import { toast } from "sonner";
+import { Archive, ArrowLeft, Barcode, Loader2, Package } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
 import { CatalogService } from "../../api/services/catalog";
+import { QueryErrorState } from "../../components/QueryErrorState";
+import { readApiError } from "../../lib/apiError";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
@@ -17,6 +22,8 @@ import {
 import { formatCurrency } from "../../utils/format";
 import { CATALOG_CURRENCY } from "../../types/inventory/catalog";
 import { CatalogRetireDialog } from "./CatalogRetireDialog";
+import { labelsPath } from "./catalogPaths";
+import { ProductPriceHistory } from "./ProductPriceHistory";
 import {
   COSTING_METHOD_LABELS,
   PRODUCT_TYPE_BADGE,
@@ -44,14 +51,22 @@ export default function CatalogDetailPage() {
     staleTime: DETAIL_STALE_MS,
   });
 
+  const auditQuery = useQuery({
+    queryKey: ["catalog", "product", productId, "audit"],
+    queryFn: () => CatalogService.getAudit(productId),
+    enabled: detailQuery.data != null && detailQuery.data.deletedAt == null && !hasAuditFields(detailQuery.data),
+    staleTime: DETAIL_STALE_MS,
+  });
+
   const retireProductMutation = useMutation({
     mutationFn: () => CatalogService.retire(productId),
     onSuccess: () => {
       toast.success("Producto dado de baja. El histórico se conserva.");
       setRetireProductOpen(false);
       void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      void queryClient.invalidateQueries({ queryKey: auditQueryKeys.all });
     },
-    onError: () => toast.error("No se pudo dar de baja el producto."),
+    onError: (error) => toast.error(readApiError(error, "No se pudo dar de baja el producto.")),
   });
 
   const retireVariantMutation = useMutation({
@@ -65,7 +80,7 @@ export default function CatalogDetailPage() {
       });
       void queryClient.invalidateQueries({ queryKey: ["catalog", "products"] });
     },
-    onError: () => toast.error("No se pudo dar de baja la variante."),
+    onError: (error) => toast.error(readApiError(error, "No se pudo dar de baja la variante.")),
   });
 
   if (!Number.isFinite(productId) || productId <= 0) {
@@ -91,7 +106,12 @@ export default function CatalogDetailPage() {
   if (detailQuery.isError || !detailQuery.data) {
     return (
       <div className="p-6 space-y-4">
-        <p className="text-destructive">Producto no encontrado en el catálogo.</p>
+        <QueryErrorState
+          title="No se pudo cargar el producto"
+          error={detailQuery.error}
+          retrying={detailQuery.isFetching}
+          onRetry={() => void detailQuery.refetch()}
+        />
         <Button variant="outline" asChild>
           <Link to="/catalog">Volver al catálogo</Link>
         </Button>
@@ -132,17 +152,28 @@ export default function CatalogDetailPage() {
               {product.description}
             </p>
           ) : null}
+          <AuditInfo info={hasAuditFields(product) ? product : auditQuery.data} />
         </div>
 
-        <Button
-          variant="destructive"
-          className="shadow-md"
-          disabled={retired || retireProductMutation.isPending}
-          onClick={() => setRetireProductOpen(true)}
-        >
-          <Archive className="mr-2 h-5 w-5" />
-          Dar de baja
-        </Button>
+        <div className="flex flex-wrap gap-4">
+          {retired ? null : (
+            <Button variant="outline" asChild>
+              <Link to={labelsPath(product.id)}>
+                <Barcode className="h-5 w-5" aria-hidden />
+                Imprimir etiqueta
+              </Link>
+            </Button>
+          )}
+          <Button
+            variant="destructive"
+            className="shadow-md"
+            disabled={retired || retireProductMutation.isPending}
+            onClick={() => setRetireProductOpen(true)}
+          >
+            <Archive className="mr-2 h-5 w-5" />
+            Dar de baja
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -253,6 +284,10 @@ export default function CatalogDetailPage() {
           </Table>
         </div>
       </section>
+
+      <ProductPriceHistory product={product} />
+
+      <ChangeHistory source="inventory" entityType="PRODUCT" entityId={product.id} />
 
       <CatalogRetireDialog
         open={retireProductOpen}

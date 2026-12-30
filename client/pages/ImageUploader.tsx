@@ -1,3 +1,4 @@
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useState, useEffect, useCallback } from "react";
 import { ProductImage } from "../types";
 import {
@@ -17,7 +18,7 @@ import {
   Link,
   AlertTriangle,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 
 
 interface ImageUploaderProps {
@@ -141,7 +142,6 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
     if (!localFile || isUploading) return;
 
     setIsUploading(true);
-    console.log(`[ImageUploader]  Subiendo archivo local: ${localFile.name}`);
 
     try {
       const newImage = await uploadProductImage(productId, localFile);
@@ -200,7 +200,6 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
     if (!pendingUrl || isUploading) return;
 
     setIsUploading(true);
-    console.log(`[ImageUploader]  Guardando imagen desde URL: ${pendingUrl}`);
 
     try {
       const newImage = await addProductImageFromUrl(productId, pendingUrl);
@@ -251,15 +250,16 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
 
 
   const handleDeleteImage = async (imageId: number) => {
+    if (!(await confirmAction({ subject: "Imagen" }))) return;
 
     try {
       setIsLoading(true);
       await deleteProductImage(imageId);
-      toast.success("Imagen eliminada correctamente.");
+      toast.success("Imagen dada de baja.");
       await loadImages();
     } catch (error) {
-      console.error("Error al eliminar imagen:", error);
-      toast.error("No se pudo eliminar la imagen.");
+      console.error("Error al dar de baja la imagen:", error);
+      toast.error("No se pudo dar de baja la imagen.");
     } finally {
       setIsLoading(false);
     }
@@ -451,7 +451,8 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
                 <button
                   onClick={() => handleDeleteImage(img.id)}
                   className="p-2 bg-red-500 text-white rounded-full hover:bg-red-600 transition"
-                  title="Eliminar Imagen"
+                  title="Dar de baja imagen"
+                  aria-label="Dar de baja imagen"
                 >
                   <Trash2 className="w-5 h-5" />
                 </button>

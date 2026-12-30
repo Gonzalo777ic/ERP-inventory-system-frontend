@@ -19,7 +19,7 @@ import { Loader2, UserPlus, UserMinus, Search, ShieldCheck, AlertCircle } from '
 import { InternalUserService, InternalUser } from '../api/services/internalUserService.ts';
 import { getSuppliers } from '../api/services/supplier.ts';
 import { Input } from './ui/input.tsx';
-import { toast } from 'sonner';
+import { toast } from "@/hooks/use-toast";
 
 interface SupplierUsersManagerProps {
     isOpen: boolean;

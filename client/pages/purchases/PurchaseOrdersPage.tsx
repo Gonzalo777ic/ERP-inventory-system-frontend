@@ -1,9 +1,14 @@
-import React, { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { readApiError } from "@/lib/apiError";
+import { PermissionGuard } from "@/components/PermissionGuard";
+import { PERMISSIONS } from "@/hooks/useAccess";
+import React, { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CheckCircle,
+  Copy,
+  Repeat,
   Eye,
   Loader2,
   PackageCheck,
@@ -14,15 +19,14 @@ import {
   Ban,
   XCircle,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import {
   cancelPurchaseOrder,
-  getPurchaseOrderById,
   getPurchaseOrders,
+  readPurchaseOrderError,
   reopenPurchaseOrderToDraft,
   updateOrderStatus,
 } from "@/api/services/purchase-order";
-import PurchaseOrderForm from "@/components/forms/PurchaseOrderForm";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,20 +47,25 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/useAuth";
+import { readRoles } from "@/store/auth";
 import type { OrderStatus, PurchaseOrder } from "@/types/index";
 import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
 import { formatProcurementMoney } from "@/types/inventory/procurement";
 import { OrderStatusBadge } from "./purchaseLabels";
+import { EDIT_ORDER_PARAM, supplierProfilePath } from "./procurementPaths";
+import { PurchaseOrderDialog } from "./PurchaseOrderDialog";
+import { RepeatLastPurchaseDialog } from "@/components/compras/RepeatLastPurchaseDialog";
+import { APPROVALS_KEY } from "@/api/services/procurementInsightsService";
+import { usePurchaseOrderCopy } from "@/hooks/usePurchaseOrderCopy";
 
 const ORDERS_QUERY = ["purchase-orders"] as const;
-const ROLE_CLAIM = "https://valeerp.local/roles";
 const LIST_STALE_MS = 60_000;
 
 const PurchaseOrdersPage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const roles: string[] = (user as any)?.[ROLE_CLAIM] || [];
+  const roles: string[] = readRoles(user);
   const isSupplier = roles.some((role) =>
     ["ROLE_PROVEEDOR", "PROVEEDOR", "Supplier", "ROLE_SUPPLIER"].includes(role),
   );
@@ -64,20 +73,14 @@ const PurchaseOrdersPage: React.FC = () => {
   const [tab, setTab] = useState<"active" | "closed">("active");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [readOnly, setReadOnly] = useState(false);
   const [cancelId, setCancelId] = useState<number | null>(null);
+  const [repeatOpen, setRepeatOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const { data: orders = [], isLoading } = useQuery<PurchaseOrder[]>({
     queryKey: ORDERS_QUERY,
     queryFn: () => getPurchaseOrders(),
     staleTime: LIST_STALE_MS,
-  });
-
-  const { data: editingOrder, isLoading: loadingEdit } = useQuery({
-    queryKey: [...ORDERS_QUERY, editingId],
-    queryFn: () => getPurchaseOrderById(editingId!),
-    enabled: !!editingId && modalOpen,
-    staleTime: 0,
   });
 
   const statusMutation = useMutation({
@@ -86,10 +89,11 @@ const PurchaseOrdersPage: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ORDERS_QUERY });
       queryClient.invalidateQueries({ queryKey: ["procurement-pipeline"] });
+      queryClient.invalidateQueries({ queryKey: APPROVALS_KEY });
       toast.success("Estado de la orden actualizado");
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "No se pudo actualizar");
+      toast.error(readPurchaseOrderError(err, "No se pudo actualizar"));
     },
   });
 
@@ -102,7 +106,7 @@ const PurchaseOrdersPage: React.FC = () => {
       setCancelId(null);
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "No se pudo cancelar");
+      toast.error(readApiError(err, "No se pudo cancelar"));
     },
   });
 
@@ -114,7 +118,7 @@ const PurchaseOrdersPage: React.FC = () => {
       toast.success("Orden devuelta a borrador");
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "No se pudo volver a borrador");
+      toast.error(readApiError(err, "No se pudo volver a borrador"));
     },
   });
 
@@ -134,22 +138,35 @@ const PurchaseOrdersPage: React.FC = () => {
   );
   const current = tab === "active" ? active : closed;
 
-  const openNew = () => {
-    setEditingId(null);
-    setReadOnly(false);
+  const openOrder = (id: number | null) => {
+    setEditingId(id);
     setModalOpen(true);
   };
 
-  const openView = (id: number, editable: boolean) => {
-    setEditingId(id);
-    setReadOnly(!editable);
-    setModalOpen(true);
-  };
+  const copy = usePurchaseOrderCopy((id) => {
+    setRepeatOpen(false);
+    setTab("active");
+    openOrder(id);
+  });
+
+  const requestedEdit = searchParams.get(EDIT_ORDER_PARAM);
+  useEffect(() => {
+    if (requestedEdit == null) return;
+    const id = Number(requestedEdit);
+    if (Number.isInteger(id) && id > 0) {
+      setEditingId(id);
+      setModalOpen(true);
+    } else {
+      toast.error("El enlace no indica una orden de compra válida.");
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete(EDIT_ORDER_PARAM);
+    setSearchParams(next, { replace: true });
+  }, [requestedEdit, searchParams, setSearchParams]);
 
   const closeModal = () => {
     setModalOpen(false);
     setEditingId(null);
-    setReadOnly(false);
   };
 
   if (isLoading) {
@@ -182,10 +199,18 @@ const PurchaseOrdersPage: React.FC = () => {
           </p>
         </div>
         {!isSupplier && (
-          <Button onClick={openNew} className="shadow-md">
-            <PlusCircle className="mr-2 h-4 w-4" />
-            Nueva OC
-          </Button>
+          <PermissionGuard permission={PERMISSIONS.purchaseOrderCreate}>
+            <div className="flex flex-wrap gap-3">
+              <Button variant="outline" onClick={() => setRepeatOpen(true)}>
+                <Repeat className="mr-2 h-4 w-4" />
+                Desde última compra
+              </Button>
+              <Button onClick={() => openOrder(null)} className="shadow-md">
+                <PlusCircle className="mr-2 h-4 w-4" />
+                Nueva OC
+              </Button>
+            </div>
+          </PermissionGuard>
         )}
       </div>
 
@@ -205,42 +230,31 @@ const PurchaseOrdersPage: React.FC = () => {
             isSupplier={isSupplier}
             busy={statusMutation.isPending}
             reopening={reopenMutation.isPending}
-            onView={openView}
+            onView={openOrder}
             onStatus={(id, currentStatus, nextStatus) => statusMutation.mutate({ id, currentStatus, nextStatus })}
             onCancel={(id) => setCancelId(id)}
             onReceive={(id) => navigate(`/purchases/orders/${id}/receive`)}
             onReopenDraft={(id) => reopenMutation.mutate(id)}
+            copying={copy.isPending}
+            onDuplicate={(orderId) => copy.mutate({ kind: "order", orderId })}
           />
         </TabsContent>
       </Tabs>
 
-      <Dialog open={modalOpen} onOpenChange={(open) => !open && closeModal()}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto rounded-xl">
-          <DialogHeader>
-            <DialogTitle>
-              {editingId
-                ? readOnly
-                  ? `Detalle OC-${editingId}`
-                  : `Editar OC-${editingId}`
-                : "Nueva orden de compra"}
-            </DialogTitle>
-          </DialogHeader>
-          {editingId && loadingEdit ? (
-            <div className="flex items-center justify-center py-16">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-              <span className="ml-3 text-muted-foreground">
-                Cargando detalle…
-              </span>
-            </div>
-          ) : (
-            <PurchaseOrderForm
-              defaultPurchaseOrder={editingId ? editingOrder : undefined}
-              onSuccess={closeModal}
-              readOnly={readOnly}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <RepeatLastPurchaseDialog
+        open={repeatOpen}
+        pending={copy.isPending}
+        onClose={() => setRepeatOpen(false)}
+        onConfirm={(supplierId) => copy.mutate({ kind: "supplier", supplierId })}
+      />
+
+      <PurchaseOrderDialog
+        open={modalOpen}
+        orderId={editingId}
+        isSupplier={isSupplier}
+        queryKey={ORDERS_QUERY}
+        onClose={closeModal}
+      />
 
       <Dialog
         open={cancelId != null}
@@ -293,16 +307,20 @@ function OrdersTable({
   onCancel,
   onReceive,
   onReopenDraft,
+  copying,
+  onDuplicate,
 }: {
   orders: PurchaseOrder[];
   isSupplier: boolean;
   busy: boolean;
   reopening: boolean;
-  onView: (id: number, editable: boolean) => void;
+  onView: (id: number) => void;
   onStatus: (id: number, currentStatus: OrderStatus, nextStatus: OrderStatus) => void;
   onCancel: (id: number) => void;
   onReceive: (id: number) => void;
   onReopenDraft: (id: number) => void;
+  copying: boolean;
+  onDuplicate: (id: number) => void;
 }) {
   if (orders.length === 0) {
     return (
@@ -328,16 +346,21 @@ function OrdersTable({
         </TableHeader>
         <TableBody>
           {orders.map((order) => {
-            const editable =
-              !isSupplier &&
-              ["BORRADOR", "PENDIENTE"].includes(order.status);
             return (
               <TableRow
                 key={order.id}
                 className="transition-colors duration-150"
               >
                 <TableCell className="font-medium">OC-{order.id}</TableCell>
-                <TableCell>{order.supplier?.name ?? "—"}</TableCell>
+                <TableCell>
+                  {!isSupplier && order.supplier?.id ? (
+                    <Link className="hover:text-primary hover:underline" to={supplierProfilePath(order.supplier.id)}>
+                      {order.supplier.name}
+                    </Link>
+                  ) : (
+                    order.supplier?.name ?? "—"
+                  )}
+                </TableCell>
                 <TableCell>{order.orderDate}</TableCell>
                 <TableCell>{order.deliveryDate}</TableCell>
                 <TableCell className="font-bold text-right">
@@ -431,10 +454,24 @@ function OrdersTable({
                         Recibida
                       </Badge>
                     )}
+                    {!isSupplier && (
+                      <PermissionGuard permission={PERMISSIONS.purchaseOrderCreate}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={copying}
+                          title="Duplicar orden"
+                          aria-label={`Duplicar OC-${order.id}`}
+                          onClick={() => onDuplicate(order.id)}
+                        >
+                          <Copy className="h-4 w-4" />
+                        </Button>
+                      </PermissionGuard>
+                    )}
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => onView(order.id, editable)}
+                      onClick={() => onView(order.id)}
                     >
                       <Eye className="h-4 w-4" />
                     </Button>

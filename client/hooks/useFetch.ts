@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 export function useFetch<T = unknown>(url: string, config?: AxiosRequestConfig) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<any>(null);
+  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     let active = true;
@@ -16,7 +16,7 @@ export function useFetch<T = unknown>(url: string, config?: AxiosRequestConfig) 
         if (!active) return;
         setData(res.data);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (!active) return;
         setError(err);
       })

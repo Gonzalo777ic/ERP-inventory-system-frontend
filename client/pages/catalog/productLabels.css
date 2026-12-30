@@ -1,0 +1,84 @@
+.catalog-label-sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 60mm);
+  gap: 3mm;
+}
+
+.catalog-label {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 60mm;
+  height: 35mm;
+  padding: 2mm 2.5mm;
+  overflow: hidden;
+  background: hsl(var(--label-paper));
+  color: hsl(var(--label-ink));
+  outline: 1px dashed hsl(var(--border));
+  break-inside: avoid;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.catalog-label-name {
+  font-size: 8pt;
+  font-weight: 700;
+  line-height: 1.15;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.catalog-label-meta {
+  font-size: 6.5pt;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.catalog-label-price {
+  font-size: 10pt;
+  font-weight: 800;
+  text-align: right;
+}
+
+.catalog-label-bars {
+  width: 100%;
+  height: 11mm;
+}
+
+.catalog-label-code {
+  font-size: 6.5pt;
+  text-align: center;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+@media print {
+  html:has(.catalog-label-sheet),
+  body:has(.catalog-label-sheet),
+  body:has(.catalog-label-sheet) *:has(.catalog-label-sheet) {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+
+  body:has(.catalog-label-sheet) *:has(.catalog-label-sheet) > *:not(.catalog-label-sheet):not(:has(.catalog-label-sheet)),
+  body:has(.catalog-label-sheet) > *:not(:has(.catalog-label-sheet)) {
+    display: none !important;
+  }
+
+  .catalog-label {
+    outline-color: hsl(var(--label-ink) / 0.25);
+  }
+}

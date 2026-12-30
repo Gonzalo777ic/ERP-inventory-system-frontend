@@ -18,23 +18,20 @@ import {
   ENTRY_STATUS_BADGE,
   ENTRY_STATUS_LABELS,
 } from "@/data/accountingLabels";
-import { formatCurrency, formatDate } from "@/utils/format";
+import type { AccountingJournal, JournalEntry } from "@/types/accounting";
 import {
-  ACCOUNTING_DISPLAY_CURRENCY,
-  type AccountingJournal,
-  type JournalEntry,
-} from "@/types/accounting";
-import {
-  resolveAccountLabel,
-  type AccountLookup,
-} from "./accountLookup";
+  formatAccountingDate,
+  formatAccountingMoney,
+  journalLabel,
+} from "./accountingFormat";
+import { JournalEntryActions } from "./JournalEntryActions";
+import { useCostCenters } from "./useLedger";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   entry: JournalEntry | null;
   journals: readonly AccountingJournal[];
-  accounts: AccountLookup;
 };
 
 export function JournalEntryDetailDialog({
@@ -42,20 +39,16 @@ export function JournalEntryDetailDialog({
   onOpenChange,
   entry,
   journals,
-  accounts,
 }: Props) {
+  const centers = useCostCenters().data ?? [];
   if (!entry) return null;
 
-  const journal = journals.find((j) => j.id === entry.journalId);
-  const totalDebit = entry.lines.reduce((sum, line) => sum + line.debit, 0);
-  const totalCredit = entry.lines.reduce((sum, line) => sum + line.credit, 0);
-  const isBalanced = Math.abs(totalDebit - totalCredit) < 0.01;
-  const money = (n: number) =>
-    formatCurrency(n, ACCOUNTING_DISPLAY_CURRENCY);
+  const { totalDebit, totalCredit, balanced: isBalanced } = entry;
+  const money = (n: number) => formatAccountingMoney(n, entry.currency);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl rounded-xl">
+      <DialogContent className="max-w-3xl rounded-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileText className="h-5 w-5" />
@@ -75,17 +68,13 @@ export function JournalEntryDetailDialog({
               <span className="block text-xs font-semibold uppercase text-muted-foreground">
                 Fecha
               </span>
-              <span>{formatDate(entry.entryDate)}</span>
+              <span>{formatAccountingDate(entry.entryDate)}</span>
             </div>
             <div>
               <span className="block text-xs font-semibold uppercase text-muted-foreground">
                 Diario
               </span>
-              <span>
-                {journal
-                  ? `${journal.code} — ${journal.name}`
-                  : `Diario #${entry.journalId}`}
-              </span>
+              <span>{journalLabel(entry, journals)}</span>
             </div>
             <div>
               <span className="block text-xs font-semibold uppercase text-muted-foreground">
@@ -116,30 +105,32 @@ export function JournalEntryDetailDialog({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {entry.lines.map((line) => {
-                  const account = resolveAccountLabel(accounts, line.accountId);
-                  return (
-                    <TableRow key={line.id}>
-                      <TableCell className="font-mono font-medium">
-                        {account.code}
-                      </TableCell>
-                      <TableCell>
-                        {account.name}
-                        {line.memo ? (
-                          <span className="block text-xs text-muted-foreground">
-                            {line.memo}
-                          </span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="text-right font-bold">
-                        {line.debit > 0 ? money(line.debit) : "—"}
-                      </TableCell>
-                      <TableCell className="text-right font-bold">
-                        {line.credit > 0 ? money(line.credit) : "—"}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                {entry.lines.map((line) => (
+                  <TableRow key={line.id}>
+                    <TableCell className="font-mono font-medium">
+                      {line.accountCode}
+                    </TableCell>
+                    <TableCell>
+                      {line.accountName}
+                      {line.costCenterId != null ? (
+                        <span className="block text-xs text-muted-foreground">
+                          Centro de costo: {centers.find((c) => c.id === line.costCenterId)?.code ?? `#${line.costCenterId}`}
+                        </span>
+                      ) : null}
+                      {line.memo ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {line.memo}
+                        </span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="text-right font-bold">
+                      {line.debit > 0 ? money(line.debit) : "—"}
+                    </TableCell>
+                    <TableCell className="text-right font-bold">
+                      {line.credit > 0 ? money(line.credit) : "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
                 <TableRow className="bg-muted/40 border-t-2">
                   <TableCell
                     colSpan={2}
@@ -170,6 +161,8 @@ export function JournalEntryDetailDialog({
               ? "Asiento balanceado (debe = haber)"
               : "Asiento descuadrado"}
           </div>
+
+          <JournalEntryActions key={entry.id} entry={entry} onDone={() => onOpenChange(false)} />
         </div>
       </DialogContent>
     </Dialog>

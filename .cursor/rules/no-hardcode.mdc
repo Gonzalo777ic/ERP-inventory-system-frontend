@@ -1,0 +1,34 @@
+---
+description: Prohibido dejar literales de negocio, URLs y umbrales en el código
+alwaysApply: true
+---
+
+# Sin valores fijos en el código
+
+Un literal de configuración o de negocio no se escribe en un controlador, servicio, página o cliente HTTP.
+
+Va en un solo lugar, según quién lo posee:
+
+- Entorno y despliegue (`VITE_*`, `application.properties`, variables de entorno): URL base, puerto, audience de Auth0, claim de roles.
+- Política del contexto (enum, value object o clase de constantes del dominio): IGV, códigos de cuenta, moneda `PEN`, días de crédito por defecto, umbral de stock, estados.
+- Parámetro de catálogo persistido cuando el negocio lo cambia sin redeploy: tasa de impuesto, método de pago, promoción.
+
+```java
+// Mal: el cliente y el asiento inventan el impuesto
+double base = total / 1.18;
+
+// Bien: la tasa sale del impuesto vigente del contexto
+Money tax = totals.taxOf(sale.taxRate());
+```
+
+```ts
+// Mal
+const SALES_URL = "http://localhost:8083/api/store/sales";
+
+// Bien
+const SALES_URL = `${import.meta.env.VITE_STORE_API_URL}/sales`;
+```
+
+- El frontend no recalcula totales, descuentos ni stock que el agregado deba garantizar. Muestra lo que el caso de uso devuelve.
+- Un número suelto de UI (columnas, debounce, `staleTime`) puede quedar local si no es una regla de negocio. Nómbralo.
+- Los tests pueden usar fixtures literales.

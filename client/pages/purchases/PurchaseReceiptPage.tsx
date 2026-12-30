@@ -8,7 +8,7 @@ import {
   PackageCheck,
   Warehouse,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import {
   getPurchaseOrderById,
   getPurchaseOrders,

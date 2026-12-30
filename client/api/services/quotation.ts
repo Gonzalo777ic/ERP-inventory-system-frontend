@@ -1,8 +1,8 @@
 import type {
-  PurchaseOrder,
   Quotation,
+  QuotationConversion,
   QuotationPayload,
-} from "../../types/index";
+} from "../../types/inventory/quotations";
 import { ProcurementService } from "./procurement";
 
 export const getQuotations = async (params?: {
@@ -27,7 +27,7 @@ export const linkProductToDetail = async (
 
 export const convertToOrder = async (
   quotationId: number,
-): Promise<PurchaseOrder> =>
+): Promise<QuotationConversion> =>
   ProcurementService.convertQuotationToOrder(quotationId);
 
 export const updateQuotation = async (

@@ -8,10 +8,12 @@ import {
   ClipboardList,
   Loader2,
   Package,
+  RefreshCcw,
   Search,
   Warehouse,
 } from "lucide-react";
 import { StockOpsService } from "../api/services/stockOpsService";
+import { QueryErrorState } from "../components/QueryErrorState";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -74,7 +76,6 @@ export default function StockDashboard() {
           </div>
           <p className="text-sm text-muted-foreground">
             Existencias, reservas y disponibles según el servicio. Sin recálculo en el cliente.
-            {StockOpsService.isMockMode() ? " (demo local)" : null}
           </p>
           {data ? (
             <p className="text-xs text-muted-foreground">
@@ -112,6 +113,12 @@ export default function StockDashboard() {
           </Link>
         </Button>
         <Button asChild variant="outline" className="gap-2">
+          <Link to="/inventory/reorder-rules">
+            <RefreshCcw className="h-5 w-5" />
+            Reabastecimiento
+          </Link>
+        </Button>
+        <Button asChild variant="outline" className="gap-2">
           <Link to="/inventory">
             <Package className="h-5 w-5" />
             Lotes
@@ -137,12 +144,12 @@ export default function StockDashboard() {
           <span className="ml-3">Cargando tablero de stock…</span>
         </div>
       ) : isError ? (
-        <div className="rounded-lg border border-border bg-card p-6 shadow-xl">
-          <p className="font-semibold text-destructive">
-            No se pudo cargar el tablero:{" "}
-            {error instanceof Error ? error.message : "Error desconocido"}
-          </p>
-        </div>
+        <QueryErrorState
+          title="No se pudo cargar el tablero"
+          error={error}
+          retrying={isFetching}
+          onRetry={() => void refetch()}
+        />
       ) : data ? (
         <>
           <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

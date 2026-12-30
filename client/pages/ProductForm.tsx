@@ -1,6 +1,9 @@
+import { FormErrorSummary, toFieldErrors, UnsavedChangesGuard } from "@/components/FormErrorSummary";
+import { confirmDiscardChanges } from "@/hooks/useUnsavedChanges";
+import { parseApiError, type ApiFieldError } from "@/lib/apiError";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { Product, Brand, Category, Supplier, UnitOfMeasure } from "../types";
 import { createProduct, updateProduct } from "../api/services/products";
 import { getBrands } from "../api/services/brand";
@@ -83,9 +86,15 @@ const ProductForm: React.FC<ProductFormProps> = ({
     unitsOfMeasure: [],
   });
   const [formData, setFormData] = useState<FormData>(() => emptyForm(initialData));
+  const [touched, setTouched] = useState(false);
+  const [errors, setErrors] = useState<ApiFieldError[]>([]);
+  const [submitError, setSubmitError] = useState<unknown>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    setTouched(false);
+    setErrors([]);
+    setSubmitError(null);
 
     const loadMasterData = async () => {
       setIsDataLoading(true);
@@ -169,6 +178,7 @@ const ProductForm: React.FC<ProductFormProps> = ({
   }, []);
 
   const setField = <K extends keyof FormData>(key: K, value: FormData[K]) => {
+    setTouched(true);
     setFormData((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -180,19 +190,19 @@ const ProductForm: React.FC<ProductFormProps> = ({
     const minStockThresholdValue = parseInt(formData.minStockThreshold.toString(), 10);
     const preferredSupplierId = formData.preferredSupplierId;
 
-    if (
-      Number.isNaN(priceValue) ||
-      priceValue <= 0 ||
-      !formData.sku ||
-      !formData.name ||
-      formData.brandId === "" ||
-      formData.categoryId === "" ||
-      formData.unitOfMeasureId === "" ||
-      preferredSupplierId === ""
-    ) {
-      toast.error(
-        "Completa todos los campos requeridos, incluyendo el proveedor preferido.",
-      );
+    const nextErrors = toFieldErrors({
+      sku: formData.sku ? undefined : "Ingresa el SKU.",
+      name: formData.name ? undefined : "Ingresa el nombre.",
+      brandId: formData.brandId === "" ? "Selecciona una marca." : undefined,
+      categoryId: formData.categoryId === "" ? "Selecciona una categoría." : undefined,
+      preferredSupplierId: preferredSupplierId === "" ? "Selecciona un proveedor preferido." : undefined,
+      unitOfMeasureId: formData.unitOfMeasureId === "" ? "Selecciona una unidad de medida." : undefined,
+      price: Number.isNaN(priceValue) || priceValue <= 0 ? "Ingresa un precio mayor que cero." : undefined,
+      minStockThreshold: Number.isNaN(minStockThresholdValue) || minStockThresholdValue < 0 ? "Ingresa un stock mínimo válido." : undefined,
+    });
+    setErrors(nextErrors);
+    setSubmitError(null);
+    if (nextErrors.length > 0) {
       setIsLoading(false);
       return;
     }
@@ -233,20 +243,16 @@ const ProductForm: React.FC<ProductFormProps> = ({
           ? `Producto «${resultProduct.name}» actualizado.`
           : `Producto «${resultProduct.name}» creado.`,
       );
+      setTouched(false);
       onSubmit(resultProduct);
     } catch (error: unknown) {
-      const axiosError = error as {
-        response?: { status?: number; data?: { message?: string } };
-        message?: string;
-      };
-      const status = axiosError.response?.status;
-      let errorMessage = axiosError.message || "Error de conexión/servidor.";
+      setSubmitError(error);
+      const failure = parseApiError(error, "Error de conexión/servidor.");
+      const status = failure.status;
+      let errorMessage = failure.message;
       if (status === 409) {
         errorMessage =
           "Ya existe una relación de proveedor principal para este producto.";
-      } else if (status === 400) {
-        errorMessage =
-          axiosError.response?.data?.message || "Solicitud incorrecta (400).";
       } else if (status === 500) {
         errorMessage = "Error interno del servidor (500).";
       }
@@ -278,8 +284,11 @@ const ProductForm: React.FC<ProductFormProps> = ({
           <div className="grid grid-cols-1 gap-6 px-6 py-4 lg:grid-cols-3">
             <form
               onSubmit={handleSubmit}
+              noValidate
               className={`space-y-4 ${currentProductId ? "lg:col-span-2" : "lg:col-span-3"}`}
             >
+              <UnsavedChangesGuard dirty={touched} />
+              <FormErrorSummary errors={errors} submitError={submitError} fallback="Error de conexión/servidor." />
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <Field label="SKU (código)" htmlFor="sku">
                   <Input
@@ -394,7 +403,7 @@ const ProductForm: React.FC<ProductFormProps> = ({
               </div>
 
               <DialogFooter className="gap-2 pt-2 sm:justify-end">
-                <Button type="button" variant="outline" onClick={onClose}>
+                <Button type="button" variant="outline" onClick={() => void confirmDiscardChanges().then((ok) => ok && onClose())}>
                   Cancelar
                 </Button>
                 <Button type="submit" disabled={isLoading || isDataLoading}>

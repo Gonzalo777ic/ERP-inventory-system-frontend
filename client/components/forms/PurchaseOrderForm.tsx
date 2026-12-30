@@ -1,8 +1,12 @@
+import { useActiveCompanyStore } from "@/store/activeCompany";
+import { FormErrorSummary } from "@/components/FormErrorSummary";
+import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
+import type { ApiFieldError } from "@/lib/apiError";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronsUpDown, Loader2, Plus, Printer, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { BusinessUnitService } from "@/api/services/purchaseRequirement";
 import {
   createPurchaseOrder,
@@ -15,6 +19,7 @@ import { getProducts } from "@/api/services/products";
 import { getSuppliers } from "@/api/services/supplier";
 import { TaxRateService } from "@/api/services/taxRate";
 import { getAllWarehouses } from "@/api/services/warehouse";
+import { AgreementPriceSuggestion } from "@/components/compras/AgreementPriceSuggestion";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
@@ -34,7 +39,7 @@ type Props = {
   readOnly?: boolean;
 };
 
-type DetailDraft = PurchaseOrderDetailPayload & { key: string; productName?: string };
+type DetailDraft = PurchaseOrderDetailPayload & { key: string; productName?: string; followAgreement?: boolean };
 
 type HeaderState = Omit<PurchaseOrderPayload, "details">;
 
@@ -103,6 +108,17 @@ function toLines(order?: PurchaseOrder): DetailDraft[] {
   }));
 }
 
+const REQUIRED_HEADER: [keyof HeaderState, string][] = [
+  ["legalEntityId", "la empresa"],
+  ["supplierId", "el proveedor"],
+  ["businessUnitId", "la unidad de negocio"],
+  ["receiptWarehouseId", "el almacén de recepción"],
+  ["receiptConditionId", "la condición de recepción"],
+  ["voucherTypeId", "el tipo de comprobante"],
+  ["paymentTermId", "la forma de pago"],
+  ["taxRateId", "el impuesto"],
+];
+
 export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, readOnly = false }: Props) {
   const queryClient = useQueryClient();
   const editing = Boolean(defaultPurchaseOrder);
@@ -110,6 +126,9 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
   const [details, setDetails] = useState<DetailDraft[]>(toLines(defaultPurchaseOrder));
   const [supplierOpen, setSupplierOpen] = useState(false);
   const [productOpenFor, setProductOpenFor] = useState<string | null>(null);
+  const [touched, setTouched] = useState(false);
+  const [errors, setErrors] = useState<ApiFieldError[]>([]);
+  useUnsavedChanges(touched && !readOnly);
 
   const legalEntitiesQuery = useQuery({ queryKey: ["legal-entities"], queryFn: LegalEntityService.getAll });
   const suppliersQuery = useQuery({ queryKey: ["suppliers"], queryFn: getSuppliers });
@@ -139,7 +158,8 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
   useEffect(() => {
     const legalEntities = legalEntitiesQuery.data ?? [];
     if (!editing && !header.legalEntityId && legalEntities.length) {
-      setHeader((current) => ({ ...current, legalEntityId: current.legalEntityId || legalEntities[0].id }));
+      const preferred = useActiveCompanyStore.getState().companyId ?? legalEntities[0].id;
+      setHeader((current) => ({ ...current, legalEntityId: current.legalEntityId || preferred }));
     }
   }, [editing, header.legalEntityId, legalEntitiesQuery.data]);
 
@@ -181,7 +201,7 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
 
   const mutation = useMutation({
     mutationFn: async () => {
-      const payload: PurchaseOrderPayload = { ...header, details: details.map(({ key, productName, ...line }) => line) };
+      const payload: PurchaseOrderPayload = { ...header, details: details.map(({ key, productName, followAgreement, ...line }) => line) };
       if (editing && defaultPurchaseOrder) return updatePurchaseOrder(defaultPurchaseOrder.id, payload);
       return createPurchaseOrder(payload);
     },
@@ -196,9 +216,25 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
 
   const canSubmit = header.legalEntityId && header.supplierId && header.businessUnitId && header.receiptWarehouseId && header.receiptConditionId && header.voucherTypeId && header.paymentTermId && header.taxRateId && details.length > 0;
 
-  const updateHeader = <K extends keyof HeaderState>(key: K, value: HeaderState[K]) => setHeader((current) => ({ ...current, [key]: value }));
+  const updateHeader = <K extends keyof HeaderState>(key: K, value: HeaderState[K]) => {
+    setTouched(true);
+    setHeader((current) => ({ ...current, [key]: value }));
+  };
+
+  const submit = () => {
+    const next: ApiFieldError[] = REQUIRED_HEADER.filter(([field]) => !header[field]).map(([field, label]) => ({ field, message: `Completa ${label}.` }));
+    if (details.length === 0) next.push({ field: "details", message: "Agrega al menos un producto." });
+    setErrors(next);
+    if (next.length === 0 && canSubmit) mutation.mutate();
+  };
 
   const chooseSupplier = (supplier: Supplier) => {
+    setTouched(true);
+    if (supplier.id !== header.supplierId) {
+      setDetails((current) => current.map((line) => line.followAgreement
+        ? { ...line, unitCost: products.find((product) => product.id === line.productId)?.price || 0 }
+        : line));
+    }
     setHeader((current) => ({
       ...current,
       supplierId: supplier.id,
@@ -210,16 +246,30 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
   };
 
   const chooseProduct = (rowKey: string, product: ProductListItem) => {
-    setDetails((current) => current.map((line) => line.key === rowKey ? { ...line, productId: product.id, productName: product.name, unitCost: line.unitCost || product.price || 0 } : line));
+    setTouched(true);
+    setDetails((current) => current.map((line) => line.key === rowKey ? {
+      ...line,
+      productId: product.id,
+      productName: product.name,
+      unitCost: (line.followAgreement ? 0 : line.unitCost) || product.price || 0,
+      followAgreement: line.followAgreement || !line.unitCost,
+    } : line));
     setProductOpenFor(null);
   };
 
-  const addLine = () => setDetails((current) => [...current, { key: crypto.randomUUID(), productId: 0, quantity: 1, unitCost: 0, leadTimeDays: null, promisedDeliveryDate: null }]);
-  const updateLine = (rowKey: string, patch: Partial<DetailDraft>) => setDetails((current) => current.map((line) => line.key === rowKey ? { ...line, ...patch } : line));
-  const removeLine = (rowKey: string) => setDetails((current) => current.filter((line) => line.key !== rowKey));
+  const addLine = () => { setTouched(true); setDetails((current) => [...current, { key: crypto.randomUUID(), productId: 0, quantity: 1, unitCost: 0, leadTimeDays: null, promisedDeliveryDate: null }]); };
+  const updateLine = (rowKey: string, patch: Partial<DetailDraft>) => {
+    setTouched(true);
+    setDetails((current) => current.map((line) => line.key === rowKey ? { ...line, ...patch } : line));
+  };
+  const removeLine = (rowKey: string) => {
+    setTouched(true);
+    setDetails((current) => current.filter((line) => line.key !== rowKey));
+  };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" data-form-root>
+      <FormErrorSummary errors={errors} submitError={mutation.error} fallback="No se pudo guardar la orden." />
       <section className="space-y-4 rounded-lg border border-border bg-card p-4 shadow-sm">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -236,28 +286,28 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <Field label="Empresa">
-            <Select value={header.legalEntityId ? String(header.legalEntityId) : ""} onValueChange={(value) => updateHeader("legalEntityId", Number(value))} disabled={readOnly}>
+          <Field label="Empresa" field="legalEntityId">
+            <Select value={header.legalEntityId ? String(header.legalEntityId) : ""} onValueChange={(value) => updateHeader("legalEntityId", Number(value))} disabled={readOnly || useActiveCompanyStore.getState().companyId != null}>
               <SelectTrigger><SelectValue placeholder="Selecciona empresa" /></SelectTrigger>
               <SelectContent>{legalEntities.map((entity) => <SelectItem key={entity.id} value={String(entity.id)}>{entity.legalName}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Proveedor">
+          <Field label="Proveedor" field="supplierId">
             <SupplierSelect open={supplierOpen} setOpen={setSupplierOpen} suppliers={suppliers} value={selectedSupplier} onSelect={chooseSupplier} disabled={readOnly} />
           </Field>
-          <Field label="Tipo de OC">
+          <Field label="Tipo de OC" field="orderType">
             <Select value={header.orderType} onValueChange={(value) => updateHeader("orderType", value)} disabled={readOnly}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>{refs?.orderTypes.map((option) => <SelectItem key={option.code} value={option.code}>{option.label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Subtipo">
+          <Field label="Subtipo" field="orderSubtype">
             <Select value={header.orderSubtype} onValueChange={(value) => updateHeader("orderSubtype", value)} disabled={readOnly}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>{refs?.orderSubtypes.map((option) => <SelectItem key={option.code} value={option.code}>{option.label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Forma de pago">
+          <Field label="Forma de pago" field="paymentTermId">
             <Select value={header.paymentTermId ? String(header.paymentTermId) : ""} onValueChange={(value) => updateHeader("paymentTermId", Number(value))} disabled={readOnly}>
               <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
               <SelectContent>{(termsQuery.data ?? []).map((term) => <SelectItem key={term.id} value={String(term.id)}>{term.name}</SelectItem>)}</SelectContent>
@@ -269,56 +319,56 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
               <SelectContent>{refs?.currencies.map((option) => <SelectItem key={option.code} value={option.code}>{option.label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Unidad de negocio">
+          <Field label="Unidad de negocio" field="businessUnitId">
             <Select value={header.businessUnitId ? String(header.businessUnitId) : ""} onValueChange={(value) => updateHeader("businessUnitId", Number(value))} disabled={readOnly || !header.legalEntityId}>
               <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
               <SelectContent>{businessUnits.map((unit) => <SelectItem key={unit.id} value={String(unit.id)}>{unit.name}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Almacén de recepción">
+          <Field label="Almacén de recepción" field="receiptWarehouseId">
             <Select value={header.receiptWarehouseId ? String(header.receiptWarehouseId) : ""} onValueChange={(value) => updateHeader("receiptWarehouseId", Number(value))} disabled={readOnly}>
               <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
               <SelectContent>{warehouses.map((warehouse) => <SelectItem key={warehouse.id} value={String(warehouse.id)}>{warehouse.name}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Método">
+          <Field label="Método" field="receptionMethod">
             <Select value={header.receptionMethod} onValueChange={(value) => updateHeader("receptionMethod", value)} disabled={readOnly}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>{refs?.receptionMethods.map((option) => <SelectItem key={option.code} value={option.code}>{option.label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Condición de recepción">
+          <Field label="Condición de recepción" field="receiptConditionId">
             <Select value={header.receiptConditionId ? String(header.receiptConditionId) : ""} onValueChange={(value) => updateHeader("receiptConditionId", Number(value))} disabled={readOnly}>
               <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
               <SelectContent>{(receiptConditionsQuery.data ?? []).map((condition) => <SelectItem key={condition.id} value={String(condition.id)}>{condition.name}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Tipo de comprobante">
+          <Field label="Tipo de comprobante" field="voucherTypeId">
             <Select value={header.voucherTypeId ? String(header.voucherTypeId) : ""} onValueChange={(value) => updateHeader("voucherTypeId", Number(value))} disabled={readOnly}>
               <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
               <SelectContent>{(vouchersQuery.data ?? []).map((voucher) => <SelectItem key={voucher.id} value={String(voucher.id)}>{voucher.name}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Impuesto">
+          <Field label="Impuesto" field="taxRateId">
             <Select value={header.taxRateId ? String(header.taxRateId) : ""} onValueChange={(value) => updateHeader("taxRateId", Number(value))} disabled={readOnly}>
               <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
               <SelectContent>{taxes.map((tax) => <SelectItem key={tax.id} value={String(tax.id)}>{tax.name}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Fecha de orden"><Input type="date" value={header.orderDate} onChange={(event) => updateHeader("orderDate", event.target.value)} disabled={readOnly} /></Field>
-          <Field label="Fecha de entrega"><Input type="date" value={header.deliveryDate} onChange={(event) => updateHeader("deliveryDate", event.target.value)} disabled={readOnly} /></Field>
-          <Field label="Contacto"><Input value={header.contact ?? ""} onChange={(event) => updateHeader("contact", event.target.value)} disabled={readOnly} /></Field>
-          <Field label="Teléfono"><Input value={header.phone ?? ""} onChange={(event) => updateHeader("phone", event.target.value)} disabled={readOnly} /></Field>
-          <Field label="Tiempo de entrega"><Input value={header.deliveryTimeLabel ?? ""} onChange={(event) => updateHeader("deliveryTimeLabel", event.target.value)} disabled={readOnly} placeholder="Ej. 5 días hábiles" /></Field>
-          <Field label="Idioma"><Input value={header.language ?? ""} onChange={(event) => updateHeader("language", event.target.value)} disabled={readOnly} /></Field>
-          <Field label="Referencia"><Input value={header.reference ?? ""} onChange={(event) => updateHeader("reference", event.target.value)} disabled={readOnly} /></Field>
+          <Field label="Fecha de orden" field="orderDate"><Input type="date" value={header.orderDate} onChange={(event) => updateHeader("orderDate", event.target.value)} disabled={readOnly} /></Field>
+          <Field label="Fecha de entrega" field="deliveryDate"><Input type="date" value={header.deliveryDate} onChange={(event) => updateHeader("deliveryDate", event.target.value)} disabled={readOnly} /></Field>
+          <Field label="Contacto" field="contact"><Input value={header.contact ?? ""} onChange={(event) => updateHeader("contact", event.target.value)} disabled={readOnly} /></Field>
+          <Field label="Teléfono" field="phone"><Input value={header.phone ?? ""} onChange={(event) => updateHeader("phone", event.target.value)} disabled={readOnly} /></Field>
+          <Field label="Tiempo de entrega" field="deliveryTimeLabel"><Input value={header.deliveryTimeLabel ?? ""} onChange={(event) => updateHeader("deliveryTimeLabel", event.target.value)} disabled={readOnly} placeholder="Ej. 5 días hábiles" /></Field>
+          <Field label="Idioma" field="language"><Input value={header.language ?? ""} onChange={(event) => updateHeader("language", event.target.value)} disabled={readOnly} /></Field>
+          <Field label="Referencia" field="reference"><Input value={header.reference ?? ""} onChange={(event) => updateHeader("reference", event.target.value)} disabled={readOnly} /></Field>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Dirección del proveedor"><Textarea value={header.supplierAddress ?? ""} onChange={(event) => updateHeader("supplierAddress", event.target.value)} disabled={readOnly} rows={3} /></Field>
-          <Field label="Dirección de recepción"><Textarea value={header.receiptAddress ?? ""} onChange={(event) => updateHeader("receiptAddress", event.target.value)} disabled={readOnly} rows={3} placeholder={selectedEntity?.address ?? "Dirección de recepción"} /></Field>
-          <Field label="Condiciones económicas"><Textarea value={header.economicConditions ?? ""} onChange={(event) => updateHeader("economicConditions", event.target.value)} disabled={readOnly} rows={3} /></Field>
-          <Field label="Observaciones"><Textarea value={header.observations ?? ""} onChange={(event) => updateHeader("observations", event.target.value)} disabled={readOnly} rows={3} /></Field>
+          <Field label="Dirección del proveedor" field="supplierAddress"><Textarea value={header.supplierAddress ?? ""} onChange={(event) => updateHeader("supplierAddress", event.target.value)} disabled={readOnly} rows={3} /></Field>
+          <Field label="Dirección de recepción" field="receiptAddress"><Textarea value={header.receiptAddress ?? ""} onChange={(event) => updateHeader("receiptAddress", event.target.value)} disabled={readOnly} rows={3} placeholder={selectedEntity?.address ?? "Dirección de recepción"} /></Field>
+          <Field label="Condiciones económicas" field="economicConditions"><Textarea value={header.economicConditions ?? ""} onChange={(event) => updateHeader("economicConditions", event.target.value)} disabled={readOnly} rows={3} /></Field>
+          <Field label="Observaciones" field="observations"><Textarea value={header.observations ?? ""} onChange={(event) => updateHeader("observations", event.target.value)} disabled={readOnly} rows={3} /></Field>
         </div>
       </section>
 
@@ -328,7 +378,7 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
             <h2 className="text-lg font-semibold">Detalle de productos</h2>
             <p className="text-sm text-muted-foreground">Agrega los productos definidos y completa cantidad, costo y promesa de entrega.</p>
           </div>
-          {!readOnly && <Button type="button" variant="outline" onClick={addLine}><Plus className="mr-2 h-4 w-4" /> Añadir producto</Button>}
+          {!readOnly && <Button type="button" variant="outline" data-field="details" onClick={addLine}><Plus className="mr-2 h-4 w-4" /> Añadir producto</Button>}
         </div>
 
         <div className="space-y-3">
@@ -339,11 +389,21 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
               <Field label={`Producto ${index + 1}`}>
                 <ProductSelect open={productOpenFor === line.key} setOpen={(open) => setProductOpenFor(open ? line.key : null)} products={products} value={line.productName} onSelect={(product) => chooseProduct(line.key, product)} disabled={readOnly} />
               </Field>
-              <Field label="Cantidad"><Input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(event) => updateLine(line.key, { quantity: Number(event.target.value) || 0 })} disabled={readOnly} /></Field>
-              <Field label="Costo unitario"><Input type="number" min="0" step="0.01" value={line.unitCost} onChange={(event) => updateLine(line.key, { unitCost: Number(event.target.value) || 0 })} disabled={readOnly} /></Field>
-              <Field label="Lead time (días)"><Input type="number" min="0" step="1" value={line.leadTimeDays ?? ""} onChange={(event) => updateLine(line.key, { leadTimeDays: event.target.value ? Number(event.target.value) : null })} disabled={readOnly} /></Field>
-              <Field label="Promesa"><Input type="date" value={line.promisedDeliveryDate ?? ""} onChange={(event) => updateLine(line.key, { promisedDeliveryDate: event.target.value || null })} disabled={readOnly} /></Field>
-              {!readOnly && <Button type="button" variant="ghost" className="text-destructive" onClick={() => removeLine(line.key)}><Trash2 className="h-4 w-4" /></Button>}
+              <Field label="Cantidad" field={`details.${index}.quantity`}><Input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(event) => updateLine(line.key, { quantity: Number(event.target.value) || 0 })} disabled={readOnly} /></Field>
+              <Field label="Costo unitario" field={`details.${index}.unitCost`}><Input type="number" min="0" step="0.01" value={line.unitCost} onChange={(event) => updateLine(line.key, { unitCost: Number(event.target.value) || 0, followAgreement: false })} disabled={readOnly} /></Field>
+              <Field label="Lead time (días)" field={`details.${index}.leadTimeDays`}><Input type="number" min="0" step="1" value={line.leadTimeDays ?? ""} onChange={(event) => updateLine(line.key, { leadTimeDays: event.target.value ? Number(event.target.value) : null })} disabled={readOnly} /></Field>
+              <Field label="Promesa" field={`details.${index}.promisedDeliveryDate`}><Input type="date" value={line.promisedDeliveryDate ?? ""} onChange={(event) => updateLine(line.key, { promisedDeliveryDate: event.target.value || null })} disabled={readOnly} /></Field>
+              {!readOnly && <Button type="button" variant="ghost" className="text-destructive" aria-label={`Quitar producto ${index + 1}`} onClick={() => removeLine(line.key)}><Trash2 className="h-4 w-4" /></Button>}
+              {!readOnly && (
+                <AgreementPriceSuggestion
+                  supplierId={header.supplierId}
+                  productId={line.productId}
+                  onDate={header.orderDate}
+                  currentCost={line.unitCost}
+                  autoApply={Boolean(line.followAgreement)}
+                  onApply={(cost) => updateLine(line.key, { unitCost: cost })}
+                />
+              )}
             </div>
           ))}
         </div>
@@ -357,7 +417,7 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
 
       {!readOnly && (
         <div className="flex justify-end gap-2">
-          <Button onClick={() => mutation.mutate()} disabled={mutation.isPending || !canSubmit}>
+          <Button onClick={submit} disabled={mutation.isPending}>
             {mutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             {editing ? "Guardar cambios" : "Crear OC"}
           </Button>
@@ -367,8 +427,8 @@ export default function PurchaseOrderForm({ defaultPurchaseOrder, onSuccess, rea
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="space-y-2"><Label>{label}</Label>{children}</div>;
+function Field({ label, field, children }: { label: string; field?: string; children: React.ReactNode }) {
+  return <div className="space-y-2" data-field={field}><Label>{label}</Label>{children}</div>;
 }
 
 function SupplierSelect({ open, setOpen, suppliers, value, onSelect, disabled }: { open: boolean; setOpen: (open: boolean) => void; suppliers: Supplier[]; value?: Supplier; onSelect: (supplier: Supplier) => void; disabled?: boolean; }) {

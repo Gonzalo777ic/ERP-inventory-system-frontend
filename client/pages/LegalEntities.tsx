@@ -1,3 +1,4 @@
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -68,16 +69,16 @@ const LegalEntities: React.FC = () => {
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm("¿Está seguro? Si esta entidad tiene documentos asociados, no se podrá eliminar.")) return;
+    if (!(await confirmAction({ subject: "Entidad legal" }))) return;
     
     try {
       await LegalEntityService.delete(id);
-      toast({ title: "Eliminado", description: "La entidad ha sido eliminada." });
+      toast({ title: "Dada de baja", description: "La entidad ha sido dada de baja." });
       queryClient.invalidateQueries({ queryKey: ["legal-entities"] });
     } catch (error) {
       toast({ 
         title: "Error", 
-        description: "No se puede eliminar. Probablemente ya tiene documentos asociados.", 
+        description: "No se puede dar de baja. Probablemente ya tiene documentos asociados.", 
         variant: "destructive" 
       });
     }
@@ -202,7 +203,7 @@ const LegalEntities: React.FC = () => {
                             onClick={() => handleDelete(entity.id)}
                             className="text-red-600 focus:text-red-600 focus:bg-red-50"
                         >
-                          <Trash2 className="mr-2 h-4 w-4" /> Eliminar
+                          <Trash2 className="mr-2 h-4 w-4" /> Dar de baja
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>

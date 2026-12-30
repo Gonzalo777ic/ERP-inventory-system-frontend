@@ -1,6 +1,6 @@
 /**
  * Alias for callers that still import PurchasingService.
- * Canonical client: ProcurementService (mock + inventory purchasing API).
+ * Canonical client: ProcurementService (inventory purchasing API).
  */
 export {
   ProcurementService as PurchasingService,

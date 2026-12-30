@@ -1,22 +1,15 @@
-import { useMemo, useState } from "react";
+import { useScopedCompany } from "@/hooks/useActiveCompany";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { TREASURY_LINKS, withCompany } from "../treasury/treasuryPaths";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  Loader2,
-  Lock,
-  Plus,
-  Unlock,
-  Wallet,
-} from "lucide-react";
-import { toast } from "sonner";
+import { Archive, Lock, Pencil, Plus, Unlock, Wallet } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
 import { CashSessionService } from "../../api/services/cashSessionService";
-import {
-  CASH_ACTOR_DEFAULT,
-  CASH_PAYMENT_METHOD_OPTIONS,
-} from "../../data/cashFixtures";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { Label } from "../../components/ui/label";
+import { SearchableDropdown } from "../../components/ui/searchable-dropdown";
 import {
   Table,
   TableBody,
@@ -25,188 +18,100 @@ import {
   TableHeader,
   TableRow,
 } from "../../components/ui/table";
-import {
-  CASH_MOVEMENT_KIND_LABELS,
-  CASH_SESSION_STATUS_LABELS,
-  type CashSessionResponse,
-} from "../../types/cash/session";
+import { CASH_SESSION_STATUS_LABELS, type CashRegisterResponse } from "../../types/cash/session";
+import { CashRegisterDialog } from "./CashRegisterDialog";
+import { CashSessionDetail } from "./CashSessionDetail";
 import {
   CloseCashSessionDialog,
   OpenCashSessionDialog,
   RegisterCashMovementDialog,
 } from "./CashSessionDialogs";
-
-function formatInstant(iso: string): string {
-  return new Date(iso).toLocaleString("es-PE", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function moneyLabel(amount: string, currency: string): string {
-  return `${currency} ${amount}`;
-}
-
-function TotalsStrip({ session }: { session: CashSessionResponse }) {
-  const t = session.totals;
-  return (
-    <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <li className="rounded-lg border border-border bg-card p-4 shadow-xl">
-        <p className="text-sm text-muted-foreground">Fondo apertura</p>
-        <p className="text-2xl font-bold text-right">
-          {moneyLabel(t.openingFloat, t.currency)}
-        </p>
-      </li>
-      <li className="rounded-lg border border-border bg-card p-4 shadow-xl">
-        <p className="text-sm text-muted-foreground">Ingresos</p>
-        <p className="text-2xl font-bold text-right text-success">
-          {moneyLabel(t.totalIncome, t.currency)}
-        </p>
-      </li>
-      <li className="rounded-lg border border-border bg-card p-4 shadow-xl">
-        <p className="text-sm text-muted-foreground">Egresos</p>
-        <p className="text-2xl font-bold text-right text-danger">
-          {moneyLabel(t.totalExpense, t.currency)}
-        </p>
-      </li>
-      <li className="rounded-lg border border-border bg-card p-4 shadow-xl">
-        <p className="text-sm text-muted-foreground">Esperado (servicio)</p>
-        <p className="text-2xl font-bold text-right">
-          {moneyLabel(t.expectedCash, t.currency)}
-        </p>
-        {t.countedCash !== null && t.difference !== null ? (
-          <p className="mt-1 text-xs text-muted-foreground text-right">
-            Contado {moneyLabel(t.countedCash, t.currency)} · Diff{" "}
-            {moneyLabel(t.difference, t.currency)}
-          </p>
-        ) : null}
-      </li>
-    </ul>
-  );
-}
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Pager,
+  RetireDialog,
+  formatInstant,
+  moneyLabel,
+} from "./CashUi";
 
 export default function CashPage() {
   const queryClient = useQueryClient();
-  const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
+  const [registerChoice, setRegisterChoice] = useState<number | "">("");
+  const [sessionChoice, setSessionChoice] = useState<number | null>(null);
+  const [page, setPage] = useState(0);
   const [openDialog, setOpenDialog] = useState(false);
   const [moveDialog, setMoveDialog] = useState(false);
   const [closeDialog, setCloseDialog] = useState(false);
+  const [registerDialog, setRegisterDialog] = useState(false);
+  const [editing, setEditing] = useState<CashRegisterResponse | null>(null);
+  const [retireDialog, setRetireDialog] = useState(false);
 
-  const [registerId, setRegisterId] = useState("");
-  const [openingFloat, setOpeningFloat] = useState("200.00");
-  const [moveKind, setMoveKind] = useState<"INCOME" | "EXPENSE">("INCOME");
-  const [moveConcept, setMoveConcept] = useState("");
-  const [moveAmount, setMoveAmount] = useState("");
-  const [moveMethod, setMoveMethod] = useState<string>(
-    CASH_PAYMENT_METHOD_OPTIONS[0],
-  );
-  const [moveRef, setMoveRef] = useState("");
-  const [countedCash, setCountedCash] = useState("");
-
-  const sessionsQuery = useQuery({
-    queryKey: ["cash-sessions"],
-    queryFn: () => CashSessionService.listSessions(),
+  const companiesQuery = useQuery({
+    queryKey: ["cash-companies"],
+    queryFn: () => CashSessionService.listCompanies(),
   });
+  const { options: companies, companyId, select: selectCompany } = useScopedCompany(companiesQuery.data ?? []);
 
   const registersQuery = useQuery({
-    queryKey: ["cash-registers"],
-    queryFn: () => CashSessionService.listRegisters(),
+    queryKey: ["cash-registers", companyId],
+    queryFn: () => CashSessionService.listRegisters(companyId!),
+    enabled: companyId !== null,
   });
+  const registers = registersQuery.data ?? [];
+  const register = registers.find((r) => r.id === registerChoice) ?? registers[0] ?? null;
+  const registerId = register?.id ?? null;
 
-  const sessions = sessionsQuery.data ?? [];
-  const activeSessionId = useMemo(() => {
-    if (selectedSessionId && sessions.some((s) => s.id === selectedSessionId)) {
-      return selectedSessionId;
-    }
-    const open = sessions.find((s) => s.status === "OPEN");
-    return open?.id ?? sessions[0]?.id ?? null;
-  }, [selectedSessionId, sessions]);
+  const sessionsQuery = useQuery({
+    queryKey: ["cash-sessions", registerId, page],
+    queryFn: () => CashSessionService.listSessions(registerId!, page),
+    enabled: registerId !== null,
+  });
+  const openSessionQuery = useQuery({
+    queryKey: ["cash-open-session", registerId],
+    queryFn: () => CashSessionService.findOpenSession(registerId!),
+    enabled: registerId !== null,
+  });
+  const sessions = sessionsQuery.data?.content ?? [];
+  const sessionId = sessionChoice ?? openSessionQuery.data?.id ?? sessions[0]?.id ?? null;
 
   const sessionQuery = useQuery({
-    queryKey: ["cash-session", activeSessionId],
-    queryFn: () => CashSessionService.getSession(activeSessionId!),
-    enabled: activeSessionId !== null,
+    queryKey: ["cash-session", sessionId],
+    queryFn: () => CashSessionService.getSession(sessionId!),
+    enabled: sessionId !== null,
   });
-
-  const movementsQuery = useQuery({
-    queryKey: ["cash-movements", activeSessionId],
-    queryFn: () => CashSessionService.listMovements(activeSessionId!),
-    enabled: activeSessionId !== null,
-  });
-
-  const invalidateCash = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["cash-sessions"] });
-    await queryClient.invalidateQueries({ queryKey: ["cash-session"] });
-    await queryClient.invalidateQueries({ queryKey: ["cash-movements"] });
-  };
-
-  const openMutation = useMutation({
-    mutationFn: () =>
-      CashSessionService.openSession({
-        registerId: Number(registerId),
-        openingFloat,
-        openedBy: CASH_ACTOR_DEFAULT,
-      }),
-    onSuccess: (session) => {
-      toast.success(`Sesión abierta en ${session.registerCode}`);
-      setOpenDialog(false);
-      setSelectedSessionId(session.id);
-      void invalidateCash();
-    },
-    onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "No se pudo abrir caja");
-    },
-  });
-
-  const moveMutation = useMutation({
-    mutationFn: () =>
-      CashSessionService.registerMovement({
-        sessionId: activeSessionId!,
-        kind: moveKind,
-        concept: moveConcept,
-        paymentMethodName: moveMethod,
-        amount: moveAmount,
-        externalReference: moveRef || undefined,
-      }),
-    onSuccess: () => {
-      toast.success("Movimiento registrado");
-      setMoveDialog(false);
-      setMoveConcept("");
-      setMoveAmount("");
-      setMoveRef("");
-      void invalidateCash();
-    },
-    onError: (err: unknown) => {
-      toast.error(
-        err instanceof Error ? err.message : "No se pudo registrar el movimiento",
-      );
-    },
-  });
-
-  const closeMutation = useMutation({
-    mutationFn: () =>
-      CashSessionService.closeSession({
-        sessionId: activeSessionId!,
-        countedCash,
-        closedBy: CASH_ACTOR_DEFAULT,
-      }),
-    onSuccess: (session) => {
-      toast.success(
-        `Caja cerrada. Diff ${moneyLabel(session.totals.difference ?? "0.00", session.totals.currency)}`,
-      );
-      setCloseDialog(false);
-      void invalidateCash();
-    },
-    onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "No se pudo cerrar caja");
-    },
-  });
-
   const session = sessionQuery.data;
   const isOpen = session?.status === "OPEN";
+
+  const invalidateCash = () => {
+    for (const key of ["cash-sessions", "cash-open-session", "cash-session", "cash-movements"]) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  };
+
+  const selectRegister = (id: number | "") => {
+    setRegisterChoice(id);
+    setSessionChoice(null);
+    setPage(0);
+  };
+
+  const retireMutation = useMutation({
+    mutationFn: () => CashSessionService.retireRegister(registerId!),
+    onSuccess: () => {
+      toast.success("Caja dada de baja");
+      setRetireDialog(false);
+      selectRegister("");
+      void queryClient.invalidateQueries({ queryKey: ["cash-registers"] });
+    },
+  });
+
+  const showRegisterDialog = (target: CashRegisterResponse | null) => {
+    setEditing(target);
+    setRegisterDialog(true);
+  };
+
+  const hasOpenSession = Boolean(openSessionQuery.data);
 
   return (
     <div className="p-6 space-y-6">
@@ -216,246 +121,292 @@ export default function CashPage() {
             <Wallet className="h-6 w-6 text-primary" />
             <h1 className="text-3xl font-bold">Caja</h1>
           </div>
-          <p className="text-sm text-muted-foreground">
-            Sesión, movimientos y arqueo. Totales solo desde el servicio
-            {CashSessionService.isMockMode() ? " (demo local)" : ""}.
-          </p>
+          <p className="text-sm text-muted-foreground">Sesión, movimientos y arqueo.</p>
+          <nav aria-label="Tesorería" className="flex flex-wrap gap-4 pt-1 text-sm">
+            {TREASURY_LINKS.map((link) => (
+              <Link
+                key={link.path}
+                className="font-medium text-primary transition-colors duration-150 hover:underline"
+                to={withCompany(link.path, companyId)}
+              >
+                {link.label}
+              </Link>
+            ))}
+          </nav>
         </div>
         <div className="flex flex-wrap gap-4">
           <Button
             variant="outline"
-            className="gap-2"
+            disabled={!register || !openSessionQuery.isSuccess || hasOpenSession}
             onClick={() => setOpenDialog(true)}
           >
             <Unlock className="h-5 w-5" />
             Abrir sesión
           </Button>
-          <Button
-            variant="outline"
-            className="gap-2"
-            disabled={!isOpen}
-            onClick={() => {
-              setMoveConcept("");
-              setMoveAmount("");
-              setMoveDialog(true);
-            }}
-          >
+          <Button variant="outline" disabled={!isOpen} onClick={() => setMoveDialog(true)}>
             <Plus className="h-5 w-5" />
             Movimiento
           </Button>
-          <Button
-            className="gap-2 shadow-md"
-            disabled={!isOpen}
-            onClick={() => {
-              setCountedCash(session?.totals.expectedCash ?? "");
-              setCloseDialog(true);
-            }}
-          >
+          <Button className="shadow-md" disabled={!isOpen} onClick={() => setCloseDialog(true)}>
             <Lock className="h-5 w-5" />
             Cerrar / arqueo
           </Button>
         </div>
       </div>
 
-      {sessionsQuery.isLoading ? (
-        <div className="flex items-center justify-center py-16 text-muted-foreground">
-          <Loader2 className="h-8 w-8 animate-spin" />
-          <span className="ml-3">Cargando sesiones…</span>
-        </div>
-      ) : sessionsQuery.isError ? (
-        <p className="text-center py-10 text-destructive">
-          {sessionsQuery.error instanceof Error
-            ? sessionsQuery.error.message
-            : "Error al cargar sesiones"}
-        </p>
-      ) : (
-        <>
-          <section className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
-            <div className="flex items-center gap-3 border-b border-border p-4">
-              <Wallet className="h-6 w-6 text-primary" />
-              <h2 className="text-2xl font-bold">Sesiones</h2>
+      <section className="rounded-lg border border-border bg-card p-4 shadow-xl">
+        {companiesQuery.isLoading ? (
+          <LoadingState label="Cargando empresas…" />
+        ) : companiesQuery.isError ? (
+          <ErrorState
+            error={companiesQuery.error}
+            fallback="No se pudieron cargar las empresas."
+            onRetry={() => void companiesQuery.refetch()}
+          />
+        ) : companyId === null ? (
+          <EmptyState>No hay empresas registradas.</EmptyState>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+            <div className="space-y-2">
+              <Label htmlFor="cash-company">Empresa</Label>
+              <SearchableDropdown<number>
+                id="cash-company"
+                options={companies.map((c) => ({
+                  value: c.id,
+                  label: c.legalName,
+                  keywords: c.taxId,
+                }))}
+                value={companyId}
+                onValueChange={(value) => {
+                  if (value !== "") selectCompany(value);
+                  selectRegister("");
+                }}
+                placeholder="Seleccionar empresa…"
+                searchPlaceholder="Razón social o RUC"
+                emptyText="No hay empresas que coincidan."
+              />
             </div>
-            {sessions.length === 0 ? (
-              <p className="text-center py-10 text-muted-foreground">
-                No hay sesiones. Abre una caja para comenzar.
-              </p>
+            {registersQuery.isLoading ? (
+              <LoadingState label="Cargando cajas…" />
+            ) : registersQuery.isError ? (
+              <ErrorState
+                error={registersQuery.error}
+                fallback="No se pudieron cargar las cajas."
+                onRetry={() => void registersQuery.refetch()}
+              />
             ) : (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="cash-register">Caja</Label>
+                  {register ? (
+                    <SearchableDropdown<number>
+                      id="cash-register"
+                      options={registers.map((r) => ({
+                        value: r.id,
+                        label: `${r.code} · ${r.name} (${r.currency})`,
+                        keywords: r.code,
+                      }))}
+                      value={register.id}
+                      onValueChange={selectRegister}
+                      placeholder="Seleccionar caja…"
+                      searchPlaceholder="Código o nombre"
+                      emptyText="No hay cajas que coincidan."
+                    />
+                  ) : (
+                    <p className="flex h-10 items-center text-sm text-muted-foreground">
+                      Esta empresa aún no tiene cajas.
+                    </p>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => showRegisterDialog(null)}>
+                    <Plus className="h-5 w-5" />
+                    Nueva caja
+                  </Button>
+                  {register ? (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Editar caja"
+                        onClick={() => showRegisterDialog(register)}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Dar de baja caja"
+                        disabled={!openSessionQuery.isSuccess || hasOpenSession}
+                        onClick={() => {
+                          retireMutation.reset();
+                          setRetireDialog(true);
+                        }}
+                      >
+                        <Archive className="h-4 w-4" />
+                      </Button>
+                    </>
+                  ) : null}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </section>
+
+      {openSessionQuery.isError ? (
+        <ErrorState
+          error={openSessionQuery.error}
+          fallback="No se pudo consultar la sesión abierta."
+          onRetry={() => void openSessionQuery.refetch()}
+        />
+      ) : null}
+
+      {register ? (
+        <section className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
+          <div className="flex items-center gap-3 border-b border-border p-4">
+            <Wallet className="h-6 w-6 text-primary" />
+            <h2 className="text-2xl font-bold">Sesiones</h2>
+          </div>
+          {sessionsQuery.isLoading ? (
+            <LoadingState label="Cargando sesiones…" />
+          ) : sessionsQuery.isError ? (
+            <ErrorState
+              error={sessionsQuery.error}
+              fallback="No se pudieron cargar las sesiones."
+              onRetry={() => void sessionsQuery.refetch()}
+            />
+          ) : sessions.length === 0 ? (
+            <EmptyState>No hay sesiones. Abre una sesión para comenzar.</EmptyState>
+          ) : (
+            <>
               <Table>
                 <TableHeader className="bg-muted">
                   <TableRow>
                     <TableHead>Id</TableHead>
-                    <TableHead>Caja</TableHead>
                     <TableHead>Apertura</TableHead>
                     <TableHead>Estado</TableHead>
+                    <TableHead className="text-right">Fondo</TableHead>
                     <TableHead className="text-right">Esperado</TableHead>
+                    <TableHead className="text-right">Diferencia</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {sessions.map((row) => (
                     <TableRow
                       key={row.id}
-                      className={`cursor-pointer transition-colors duration-150 ${
-                        row.id === activeSessionId ? "bg-muted/60" : ""
+                      tabIndex={0}
+                      aria-selected={row.id === sessionId}
+                      className={`cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        row.id === sessionId ? "bg-muted/60" : ""
                       }`}
-                      onClick={() => setSelectedSessionId(row.id)}
+                      onClick={() => setSessionChoice(row.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSessionChoice(row.id);
+                        }
+                      }}
                     >
                       <TableCell className="font-medium">#{row.id}</TableCell>
-                      <TableCell>
-                        {row.registerCode} · {row.registerName}
-                      </TableCell>
                       <TableCell>{formatInstant(row.openedAt)}</TableCell>
                       <TableCell>
-                        <Badge
-                          variant={row.status === "OPEN" ? "success" : "neutral"}
-                        >
+                        <Badge variant={row.status === "OPEN" ? "success" : "neutral"}>
                           {CASH_SESSION_STATUS_LABELS[row.status]}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-right font-bold">
-                        {moneyLabel(
-                          row.totals.expectedCash,
-                          row.totals.currency,
-                        )}
+                      <TableCell className="text-right font-bold tabular-nums">
+                        {moneyLabel(row.openingCash)}
+                      </TableCell>
+                      <TableCell className="text-right font-bold tabular-nums">
+                        {moneyLabel(row.expectedCash)}
+                      </TableCell>
+                      <TableCell className="text-right font-bold tabular-nums">
+                        {moneyLabel(row.difference)}
                       </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
-            )}
-          </section>
-
-          {sessionQuery.isLoading || !session ? (
-            <div className="flex items-center justify-center py-10 text-muted-foreground">
-              <Loader2 className="h-8 w-8 animate-spin" />
-              <span className="ml-3">Cargando detalle…</span>
-            </div>
-          ) : (
-            <>
-              <TotalsStrip session={session} />
-
-              <section className="rounded-lg border border-border bg-card shadow-xl overflow-hidden">
-                <div className="flex items-center gap-3 border-b border-border p-4">
-                  <Wallet className="h-6 w-6 text-primary" />
-                  <h2 className="text-2xl font-bold">
-                    Movimientos · sesión #{session.id}
-                  </h2>
-                </div>
-                {movementsQuery.isLoading ? (
-                  <div className="flex items-center justify-center py-10 text-muted-foreground">
-                    <Loader2 className="h-8 w-8 animate-spin" />
-                    <span className="ml-3">Cargando movimientos…</span>
-                  </div>
-                ) : (movementsQuery.data ?? []).length === 0 ? (
-                  <p className="text-center py-10 text-muted-foreground">
-                    Sin movimientos en esta sesión.
-                  </p>
-                ) : (
-                  <Table>
-                    <TableHeader className="bg-muted">
-                      <TableRow>
-                        <TableHead>Fecha</TableHead>
-                        <TableHead>Tipo</TableHead>
-                        <TableHead>Concepto</TableHead>
-                        <TableHead>Método</TableHead>
-                        <TableHead className="text-right">Monto</TableHead>
-                        <TableHead>Estado</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {(movementsQuery.data ?? []).map((mov) => {
-                        const incomeLike =
-                          mov.kind === "INCOME" || mov.kind === "OPENING";
-                        return (
-                          <TableRow
-                            key={mov.id}
-                            className="transition-colors duration-150"
-                          >
-                            <TableCell>{formatInstant(mov.occurredAt)}</TableCell>
-                            <TableCell>
-                              <Badge variant="info">
-                                {CASH_MOVEMENT_KIND_LABELS[mov.kind]}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="font-medium">
-                              {mov.concept}
-                              {mov.externalReference ? (
-                                <span className="block text-xs text-muted-foreground">
-                                  Ref. {mov.externalReference}
-                                </span>
-                              ) : null}
-                            </TableCell>
-                            <TableCell>{mov.paymentMethodName}</TableCell>
-                            <TableCell className="text-right font-bold">
-                              <span className="inline-flex items-center justify-end gap-1">
-                                {incomeLike ? (
-                                  <ArrowDownLeft className="h-4 w-4 text-success" />
-                                ) : (
-                                  <ArrowUpRight className="h-4 w-4 text-danger" />
-                                )}
-                                {moneyLabel(mov.amount, session.totals.currency)}
-                              </span>
-                            </TableCell>
-                            <TableCell>
-                              <Badge
-                                variant={
-                                  mov.status === "ANNULLED"
-                                    ? "danger"
-                                    : "success"
-                                }
-                              >
-                                {mov.status === "ANNULLED" ? "Anulado" : "OK"}
-                              </Badge>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                )}
-              </section>
+              <Pager
+                page={page}
+                totalPages={sessionsQuery.data?.totalPages ?? 0}
+                onChange={(next) => {
+                  setPage(next);
+                  setSessionChoice(null);
+                }}
+              />
             </>
           )}
+        </section>
+      ) : null}
+
+      {sessionId !== null ? (
+        sessionQuery.isLoading ? (
+          <LoadingState label="Cargando detalle…" />
+        ) : sessionQuery.isError ? (
+          <ErrorState
+            error={sessionQuery.error}
+            fallback="No se pudo cargar la sesión."
+            onRetry={() => void sessionQuery.refetch()}
+          />
+        ) : session ? (
+          <CashSessionDetail session={session} />
+        ) : null
+      ) : null}
+
+      {companyId !== null ? (
+        <CashRegisterDialog
+          open={registerDialog}
+          onOpenChange={setRegisterDialog}
+          companyId={companyId}
+          register={editing}
+          onDone={(saved) => {
+            void queryClient.invalidateQueries({ queryKey: ["cash-registers"] });
+            if (saved.id !== registerId) selectRegister(saved.id);
+          }}
+        />
+      ) : null}
+
+      {register ? (
+        <>
+          <OpenCashSessionDialog
+            open={openDialog}
+            onOpenChange={setOpenDialog}
+            register={register}
+            onDone={(opened) => {
+              setPage(0);
+              setSessionChoice(opened.id);
+              invalidateCash();
+            }}
+          />
+          <RetireDialog
+            open={retireDialog}
+            onOpenChange={setRetireDialog}
+            subject={`la caja ${register.code}`}
+            pending={retireMutation.isPending}
+            error={retireMutation.error}
+            onConfirm={() => retireMutation.mutate()}
+          />
         </>
-      )}
+      ) : null}
 
-      <OpenCashSessionDialog
-        open={openDialog}
-        onOpenChange={setOpenDialog}
-        registers={registersQuery.data ?? []}
-        registerId={registerId}
-        onRegisterIdChange={setRegisterId}
-        openingFloat={openingFloat}
-        onOpeningFloatChange={setOpeningFloat}
-        pending={openMutation.isPending}
-        onConfirm={() => openMutation.mutate()}
-      />
-
-      <RegisterCashMovementDialog
-        open={moveDialog}
-        onOpenChange={setMoveDialog}
-        kind={moveKind}
-        onKindChange={setMoveKind}
-        concept={moveConcept}
-        onConceptChange={setMoveConcept}
-        method={moveMethod}
-        onMethodChange={setMoveMethod}
-        amount={moveAmount}
-        onAmountChange={setMoveAmount}
-        reference={moveRef}
-        onReferenceChange={setMoveRef}
-        pending={moveMutation.isPending}
-        onConfirm={() => moveMutation.mutate()}
-      />
-
-      <CloseCashSessionDialog
-        open={closeDialog}
-        onOpenChange={setCloseDialog}
-        session={session}
-        countedCash={countedCash}
-        onCountedCashChange={setCountedCash}
-        pending={closeMutation.isPending}
-        onConfirm={() => closeMutation.mutate()}
-      />
+      {session ? (
+        <>
+          <RegisterCashMovementDialog
+            open={moveDialog}
+            onOpenChange={setMoveDialog}
+            session={session}
+            onDone={invalidateCash}
+          />
+          <CloseCashSessionDialog
+            open={closeDialog}
+            onOpenChange={setCloseDialog}
+            session={session}
+            onDone={invalidateCash}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

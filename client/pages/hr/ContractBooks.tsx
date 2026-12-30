@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { ContractService, readContractError } from "@/api/services/contractService";
 import { CatalogSelect, Field, formatDate, formatMoney, optionLabel } from "@/pages/hr/contractUi";
 import type { ContractDetail, HrCatalog } from "@/types/hr/contract";

@@ -40,11 +40,11 @@ const useReferenceData = () => {
             const simpleCategories: ReferenceItem[] = categoryData.map(c => ({ 
                 id: c.id, 
 
-                name: (c as any).name || `Categoría ID: ${c.id}` 
+                name: c.name || `Categoría ID: ${c.id}` 
             }));
             setCategories(simpleCategories);
 
-        } catch (e: any) {
+        } catch (e) {
             console.error("Error fetching reference data:", e);
             setError("No se pudieron cargar productos o categorías desde la API.");
         } finally {
@@ -164,6 +164,8 @@ const PromotionTargetForm: React.FC<PromotionTargetFormProps> = ({ promotionId, 
                         size="icon" 
                         type="button" 
                         onClick={() => handleRemoveTarget(index)}
+                        title="Quitar"
+                        aria-label="Quitar objetivo"
                     >
                         <Trash2 className="h-4 w-4" />
                     </Button>

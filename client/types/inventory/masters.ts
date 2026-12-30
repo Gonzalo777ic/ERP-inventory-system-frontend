@@ -1,3 +1,5 @@
+import type { AuditFields } from "@/types/audit";
+
 export type Brand = {
   id: number;
   name: string;
@@ -42,7 +44,7 @@ export type Supplier = {
   streetNumber: string | null;
   apartment: string | null;
   district: string | null;
-};
+} & AuditFields;
 
 export type Warehouse = {
     id: number;

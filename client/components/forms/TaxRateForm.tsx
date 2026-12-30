@@ -1,10 +1,10 @@
+import { FormGuard } from "@/components/FormErrorSummary";
 import React, { useState, useEffect } from 'react';
 import { useForm, SubmitHandler } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2, Plus, CheckCheck, Pencil } from 'lucide-react';
-import { isAxiosError } from 'axios'; 
-
+import { parseApiError } from "@/lib/apiError";
 import { useToast } from '../../hooks/use-toast.ts'; 
 
 import { TaxRate, TaxRateService } from '../../api/services/taxRate.ts'; 
@@ -42,6 +42,7 @@ interface TaxRateFormProps {
 const TaxRateForm: React.FC<TaxRateFormProps> = ({ onSuccess, initialData, trigger }) => {
   const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
+  const [submitError, setSubmitError] = useState<unknown>(null);
   
 
   const isEditMode = !!initialData;
@@ -66,6 +67,7 @@ const TaxRateForm: React.FC<TaxRateFormProps> = ({ onSuccess, initialData, trigg
   }, [initialData, form]);
 
   const onSubmit: SubmitHandler<TaxRateFormValues> = async (data) => {
+    setSubmitError(null);
     const rateData = { 
       name: data.name,
       rate: data.rate,
@@ -95,15 +97,13 @@ const TaxRateForm: React.FC<TaxRateFormProps> = ({ onSuccess, initialData, trigg
       setIsOpen(false);
       onSuccess();
     } catch (error) {
-      console.error(`Error al ${isEditMode ? 'actualizar' : 'crear'} tasa:`, error);
-      let errorMessage = `No se pudo ${isEditMode ? 'actualizar' : 'crear'} la tasa.`;
-      
-      if (isAxiosError(error)) {
-          if (error.response?.status === 409) {
-              errorMessage = "Ya existe una tasa con este nombre. Por favor, use un nombre único.";
-          } else if (error.response?.status === 401) {
-              errorMessage = "No tienes permisos de Administrador para realizar esta acción.";
-          }
+      setSubmitError(error);
+      const failure = parseApiError(error, `No se pudo ${isEditMode ? 'actualizar' : 'crear'} la tasa.`);
+      let errorMessage = failure.message;
+      if (failure.status === 409) {
+        errorMessage = "Ya existe una tasa con este nombre. Por favor, use un nombre único.";
+      } else if (failure.status === 401) {
+        errorMessage = "No tienes permisos de Administrador para realizar esta acción.";
       }
 
       toast({
@@ -130,7 +130,7 @@ const TaxRateForm: React.FC<TaxRateFormProps> = ({ onSuccess, initialData, trigg
 
 
   return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+    <Dialog open={isOpen} onOpenChange={(open) => { setIsOpen(open); if (!open) { form.reset(); setSubmitError(null); } }}>
       <DialogTrigger asChild>
         {trigger || (isEditMode ? editTrigger : defaultTrigger)}
       </DialogTrigger>
@@ -140,6 +140,7 @@ const TaxRateForm: React.FC<TaxRateFormProps> = ({ onSuccess, initialData, trigg
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <FormGuard form={form} submitError={submitError} />
             <FormField
               control={form.control}
               name="name"

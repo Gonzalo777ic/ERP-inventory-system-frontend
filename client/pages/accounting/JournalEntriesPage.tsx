@@ -1,13 +1,22 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { BookOpen, Eye, Loader2, Search } from "lucide-react";
+import { PermissionGuard } from "@/components/PermissionGuard";
+import { PERMISSIONS } from "@/hooks/useAccess";
+import { useState } from "react";
+import { BookOpen, Eye, Loader2, Plus, Search } from "lucide-react";
 import { AccountingService } from "@/api/services/accountingService";
-import { ContabilidadSubNav } from "@/components/accounting/ContabilidadSubNav";
-import { JournalEntryDetailDialog } from "@/components/accounting/JournalEntryDetailDialog";
+import { AccountingErrorState } from "@/components/accounting/AccountingErrorState";
 import {
-  buildAccountLookup,
-  resolveAccountLabel,
-} from "@/components/accounting/accountLookup";
+  combinedQueryError,
+  formatAccountingDate,
+  formatAccountingMoney,
+  journalLabel,
+} from "@/components/accounting/accountingFormat";
+import { ContabilidadSubNav } from "@/components/accounting/ContabilidadSubNav";
+import {
+  useAccountingCompany,
+  useAccountingQuery,
+} from "@/components/accounting/useAccountingCompany";
+import { JournalEntryDetailDialog } from "@/components/accounting/JournalEntryDetailDialog";
+import { ManualEntryDialog } from "@/components/accounting/ManualEntryDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,37 +40,31 @@ import {
   ENTRY_STATUS_LABELS,
   JOURNAL_KIND_LABELS,
 } from "@/data/accountingLabels";
-import { formatCurrency, formatDate } from "@/utils/format";
-import {
-  ACCOUNTING_DISPLAY_CURRENCY,
-  type JournalEntry,
-  type JournalEntryStatus,
-} from "@/types/accounting";
+import type { JournalEntry, JournalEntryStatus } from "@/types/accounting";
 
-const SEARCH_DEBOUNCE_MS = 0;
+const ACCOUNT_HINT_LIMIT = 2;
 const ALL_JOURNALS = "ALL";
 const ALL_STATUSES = "ALL";
 
 export default function JournalEntriesPage() {
   const [searchTerm, setSearchTerm] = useState("");
-  const [journalFilter, setJournalFilter] = useState<string>(ALL_JOURNALS);
+  const { companyId } = useAccountingCompany();
+  const [journalChoice, setJournalChoice] = useState<{
+    companyId: number | null;
+    value: string;
+  }>({ companyId: null, value: ALL_JOURNALS });
+  const journalFilter =
+    journalChoice.companyId === companyId ? journalChoice.value : ALL_JOURNALS;
   const [statusFilter, setStatusFilter] = useState<string>(ALL_STATUSES);
   const [selected, setSelected] = useState<JournalEntry | null>(null);
+  const [creating, setCreating] = useState(false);
 
-  const accountsQuery = useQuery({
-    queryKey: ["accounting-accounts"],
-    queryFn: () => AccountingService.listAccounts(),
-  });
+  const journalsQuery = useAccountingQuery(["accounting-journals"], AccountingService.listJournals);
 
-  const journalsQuery = useQuery({
-    queryKey: ["accounting-journals"],
-    queryFn: () => AccountingService.listJournals(),
-  });
-
-  const entriesQuery = useQuery({
-    queryKey: ["accounting-entries", journalFilter, statusFilter, searchTerm],
-    queryFn: () =>
-      AccountingService.listEntries({
+  const entriesQuery = useAccountingQuery(
+    ["accounting-entries", journalFilter, statusFilter, searchTerm],
+    (id) =>
+      AccountingService.listEntries(id, {
         search: searchTerm,
         journalId:
           journalFilter === ALL_JOURNALS
@@ -69,25 +72,16 @@ export default function JournalEntriesPage() {
             : Number(journalFilter),
         status:
           statusFilter === ALL_STATUSES
-            ? "ALL"
+            ? undefined
             : (statusFilter as JournalEntryStatus),
       }),
-  });
-
-  const accountLookup = useMemo(
-    () => buildAccountLookup(accountsQuery.data ?? []),
-    [accountsQuery.data],
+    { keepPrevious: true },
   );
 
   const journals = journalsQuery.data ?? [];
   const entries = entriesQuery.data ?? [];
-  const isLoading =
-    accountsQuery.isLoading ||
-    journalsQuery.isLoading ||
-    entriesQuery.isLoading;
-
-  const money = (n: number) =>
-    formatCurrency(n, ACCOUNTING_DISPLAY_CURRENCY);
+  const isLoading = journalsQuery.isLoading || entriesQuery.isLoading;
+  const loadError = combinedQueryError([entriesQuery, journalsQuery]);
 
   return (
     <div className="p-6 space-y-6">
@@ -98,8 +92,7 @@ export default function JournalEntriesPage() {
             <h1 className="text-3xl font-bold">Asientos</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Libro diario. Códigos de cuenta resueltos desde el plan cargado.
-            {AccountingService.isMockMode() ? " (demo local)" : null}
+            Libro diario único de la compañía seleccionada.
           </p>
         </div>
 
@@ -112,10 +105,12 @@ export default function JournalEntriesPage() {
               placeholder="Buscar concepto, ref…"
               className="pl-9"
               aria-label="Buscar asientos"
-              data-search-debounce-ms={SEARCH_DEBOUNCE_MS}
             />
           </div>
-          <Select value={journalFilter} onValueChange={setJournalFilter}>
+          <Select
+            value={journalFilter}
+            onValueChange={(value) => setJournalChoice({ companyId, value })}
+          >
             <SelectTrigger className="w-[200px]" aria-label="Filtrar diario">
               <SelectValue placeholder="Diario" />
             </SelectTrigger>
@@ -143,6 +138,12 @@ export default function JournalEntriesPage() {
               ))}
             </SelectContent>
           </Select>
+          <PermissionGuard permission={PERMISSIONS.accountingEntryCreate}>
+            <Button className="gap-2" disabled={companyId == null} onClick={() => setCreating(true)}>
+              <Plus className="h-5 w-5" />
+              Nuevo asiento
+            </Button>
+          </PermissionGuard>
         </div>
       </div>
 
@@ -156,10 +157,11 @@ export default function JournalEntriesPage() {
               Cargando asientos…
             </span>
           </div>
-        ) : entriesQuery.isError ? (
-          <p className="text-center py-10 text-destructive">
-            No se pudieron cargar los asientos.
-          </p>
+        ) : loadError ? (
+          <AccountingErrorState
+            title="No se pudieron cargar los asientos."
+            {...loadError}
+          />
         ) : entries.length === 0 ? (
           <p className="text-center py-10 text-muted-foreground">
             No hay asientos para los filtros actuales.
@@ -181,21 +183,20 @@ export default function JournalEntriesPage() {
             <TableBody>
               {entries.map((entry) => {
                 const journal = journals.find((j) => j.id === entry.journalId);
-                const debit = entry.lines.reduce((s, l) => s + l.debit, 0);
                 const accountHints = entry.lines
-                  .slice(0, 2)
-                  .map((l) => resolveAccountLabel(accountLookup, l.accountId).code)
+                  .slice(0, ACCOUNT_HINT_LIMIT)
+                  .map((l) => l.accountCode)
                   .join(", ");
 
                 return (
                   <TableRow
-                    key={entry.id}
+                    key={entry.key}
                     className="transition-colors duration-150"
                   >
                     <TableCell className="font-medium font-mono text-sm">
                       {entry.number}
                     </TableCell>
-                    <TableCell>{formatDate(entry.entryDate)}</TableCell>
+                    <TableCell>{formatAccountingDate(entry.entryDate)}</TableCell>
                     <TableCell>
                       {journal ? (
                         <span className="text-sm">
@@ -205,7 +206,7 @@ export default function JournalEntriesPage() {
                           </span>
                         </span>
                       ) : (
-                        `#{entry.journalId}`
+                        journalLabel(entry, journals)
                       )}
                     </TableCell>
                     <TableCell>
@@ -218,10 +219,10 @@ export default function JournalEntriesPage() {
                     </TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {accountHints}
-                      {entry.lines.length > 2 ? "…" : ""}
+                      {entry.lines.length > ACCOUNT_HINT_LIMIT ? "…" : ""}
                     </TableCell>
-                    <TableCell className="text-right font-bold">
-                      {money(debit)}
+                    <TableCell className="text-right font-bold tabular-nums">
+                      {formatAccountingMoney(entry.totalDebit, entry.currency)}
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge
@@ -254,8 +255,11 @@ export default function JournalEntriesPage() {
         onOpenChange={(open) => !open && setSelected(null)}
         entry={selected}
         journals={journals}
-        accounts={accountLookup}
       />
+
+      {creating && companyId != null ? (
+        <ManualEntryDialog companyId={companyId} journals={journals} onClose={() => setCreating(false)} />
+      ) : null}
     </div>
   );
 }

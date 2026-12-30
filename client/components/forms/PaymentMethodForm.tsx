@@ -1,169 +1,139 @@
-import React, { useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { PaymentMethodConfig, PaymentMethodPayload } from '../../types/store.ts';
-import { PaymentMethodService } from '../../api/services/paymentMethodService.ts';
-import { useToast } from '../../hooks/use-toast.ts';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose } from '../ui/dialog.tsx';
-import { Button } from '../ui/button.tsx';
-import { Input } from '../ui/input.tsx';
-import { Label } from '../ui/label.tsx';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.tsx';
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../ui/form.tsx';
-import { Loader2, Plus, Pencil } from 'lucide-react';
+import { DraftFormGuard, toFieldErrors } from "@/components/FormErrorSummary";
+import type { ApiFieldError } from "@/lib/apiError";
+import { confirmDiscardChanges } from "@/hooks/useUnsavedChanges";
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { toast } from "@/hooks/use-toast";
+import { PaymentMethodService } from "../../api/services/paymentMethodService";
+import {
+  ErrorState,
+  LoadingState,
+  SubmitButton,
+} from "../../pages/cash/CashUi";
+import type { PaymentMethodKind, TreasuryPaymentMethod } from "../../types/cash/session";
+import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 
-
-const formSchema = z.object({
-  name: z.string().min(2, { message: "El nombre debe tener al menos 2 caracteres." }).max(50, { message: "El nombre no puede exceder los 50 caracteres." }),
-  type: z.enum(['TARJETA', 'EFECTIVO', 'ELECTRÓNICO', 'OTRO'], {
-    required_error: "Debe seleccionar un tipo de pago.",
-  }),
-});
-
-type PaymentMethodFormData = z.infer<typeof formSchema>;
-
-
-interface PaymentMethodFormProps {
-  initialData?: PaymentMethodConfig;
+export default function PaymentMethodForm({
+  initialData,
+  onClose,
+  onSuccess,
+}: {
+  initialData: TreasuryPaymentMethod | null;
+  onClose: () => void;
   onSuccess: () => void;
-  trigger?: React.ReactNode;
-}
-
-const PaymentMethodForm: React.FC<PaymentMethodFormProps> = ({ initialData, onSuccess, trigger }) => {
-  const { toast } = useToast();
-  const [open, setOpen] = useState(false);
-  const isEditing = !!initialData;
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const form = useForm<PaymentMethodFormData>({
-    resolver: zodResolver(formSchema),
-    defaultValues: {
-      name: initialData?.name || '',
-      type: (initialData?.type as PaymentMethodFormData['type']) || 'EFECTIVO',
+}) {
+  const [code, setCode] = useState(initialData?.code ?? "");
+  const [name, setName] = useState(initialData?.name ?? "");
+  const [kind, setKind] = useState<PaymentMethodKind | "">(initialData?.kind ?? "");
+  const [requiresReference, setRequiresReference] = useState(initialData?.requiresReference ?? false);
+  const [errors, setErrors] = useState<ApiFieldError[]>([]);
+  const kindsQuery = useQuery({
+    queryKey: ["treasury-payment-method-kinds"],
+    queryFn: () => PaymentMethodService.listKinds(),
+  });
+  const mutation = useMutation({
+    mutationFn: () => {
+      const payload = {
+        code: code.trim() || null,
+        name: name.trim(),
+        kind: kind as PaymentMethodKind,
+        requiresReference,
+      };
+      return initialData ? PaymentMethodService.update(initialData.id, payload) : PaymentMethodService.create(payload);
     },
-    mode: "onChange",
+    onSuccess: (saved) => {
+      toast.success(`Método de pago ${saved.name} guardado`);
+      onSuccess();
+      onClose();
+    },
   });
 
-  const onSubmit = async (data: PaymentMethodFormData) => {
-    setIsSubmitting(true);
-    try {
-      if (isEditing) {
-
-        await PaymentMethodService.update(initialData.id, data as PaymentMethodPayload);
-        toast({
-          title: "Actualizado",
-          description: `Método '${data.name}' actualizado con éxito.`,
-        });
-      } else {
-
-        await PaymentMethodService.create(data as PaymentMethodPayload);
-        toast({
-          title: "Creado",
-          description: `Método '${data.name}' creado con éxito.`,
-        });
-        form.reset({ name: '', type: 'EFECTIVO' });
-      }
-
-      onSuccess();
-      setOpen(false);
-    } catch (e: any) {
-      console.error("Error al guardar método de pago:", e);
-
-      const message = e.response?.status === 409 
-        ? "El nombre del método de pago ya existe. Use un nombre diferente."
-        : "Ocurrió un error al guardar. Verifique su conexión o permisos.";
-
-      toast({
-        title: "Error al Guardar",
-        description: message,
-        variant: "destructive",
-      });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-
-  const defaultTrigger = isEditing ? (
-    <Button variant="ghost" size="icon" className="h-8 w-8 text-primary hover:text-primary-dark">
-        <Pencil className="h-4 w-4" />
-    </Button>
-  ) : (
-    <Button onClick={() => form.reset({ name: '', type: 'EFECTIVO' })}>
-      <Plus className="mr-2 h-4 w-4" /> Nuevo Método
-    </Button>
-  );
-
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger || defaultTrigger}</DialogTrigger>
-      <DialogContent className="sm:max-w-[425px] dark:bg-gray-900">
-        <DialogHeader>
-          <DialogTitle>{isEditing ? `Editar: ${initialData?.name}` : "Crear Nuevo Método de Pago"}</DialogTitle>
-          <DialogDescription>
-            Defina el nombre y tipo de clasificación del método de pago.
-          </DialogDescription>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md rounded-xl">
+        <DialogHeader className="border-b border-border pb-3">
+          <DialogTitle>{initialData ? `Editar ${initialData.name}` : "Nuevo método de pago"}</DialogTitle>
+          <DialogDescription>Disponible en caja, POS, cobranza y pagos a proveedores.</DialogDescription>
         </DialogHeader>
-        
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4 py-4">
-            
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Nombre del Método</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Ej: Yape, VISA, Efectivo" {...field} disabled={isSubmitting} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+        <div className="space-y-4 py-2" data-form-root>
+          <DraftFormGuard
+            draft={{ code, name, kind, requiresReference }}
+            errors={errors}
+            submitError={mutation.error}
+            fallback="No se pudo guardar el método de pago."
+            fieldIds={{ requiresReference: "method-reference" }}
+          />
+          <div className="space-y-2">
+            <Label htmlFor="method-name">Nombre</Label>
+            <Input id="method-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="method-code">Código{initialData ? "" : " (opcional)"}</Label>
+            <Input
+              id="method-code"
+              value={code}
+              placeholder="Se genera desde el nombre"
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
             />
-
-            <FormField
-              control={form.control}
-              name="type"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Tipo de Pago</FormLabel>
-                  <Select onValueChange={field.onChange} defaultValue={field.value} disabled={isSubmitting}>
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Seleccione el tipo de clasificación" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value="EFECTIVO">EFECTIVO</SelectItem>
-                      <SelectItem value="TARJETA">TARJETA (Débito/Crédito)</SelectItem>
-                      <SelectItem value="ELECTRÓNICO">ELECTRÓNICO (Yape, Plin, Transferencia)</SelectItem>
-                      <SelectItem value="OTRO">OTRO</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="method-kind">Tipo</Label>
+            {kindsQuery.isLoading ? (
+              <LoadingState label="Cargando tipos…" />
+            ) : kindsQuery.isError ? (
+              <ErrorState
+                error={kindsQuery.error}
+                fallback="No se pudieron cargar los tipos."
+                onRetry={() => void kindsQuery.refetch()}
+              />
+            ) : (
+              <Select value={kind} onValueChange={(value) => setKind(value as PaymentMethodKind)}>
+                <SelectTrigger id="method-kind">
+                  <SelectValue placeholder="Seleccionar…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(kindsQuery.data ?? []).map((item) => (
+                    <SelectItem key={item.code} value={item.code}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="method-reference"
+              checked={requiresReference}
+              onCheckedChange={(checked) => setRequiresReference(checked === true)}
             />
-
-            <DialogFooter className="pt-4">
-              <DialogClose asChild>
-                <Button type="button" variant="outline" disabled={isSubmitting}>Cancelar</Button>
-              </DialogClose>
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  isEditing ? 'Guardar Cambios' : 'Crear Método'
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
+            <Label htmlFor="method-reference">Exige referencia de la operación</Label>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => void confirmDiscardChanges().then((ok) => ok && onClose())}>
+            Cancelar
+          </Button>
+          <SubmitButton
+            pending={mutation.isPending}
+            onClick={() => {
+              const next = toFieldErrors({
+                name: name.trim() ? undefined : "Ingresa el nombre.",
+                kind: kind ? undefined : "Selecciona el tipo.",
+              });
+              setErrors(next);
+              if (next.length === 0) mutation.mutate();
+            }}
+          >
+            Guardar
+          </SubmitButton>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
-};
-
-export default PaymentMethodForm;
+}

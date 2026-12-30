@@ -9,6 +9,7 @@ const taxRatesUrl = (suffix = "") => `${storeApiBase()}/store/tax-rates${suffix}
 export interface TaxRate {
   id: number;
   name: string;
+  kind?: string;
   rate: number;
 }
 

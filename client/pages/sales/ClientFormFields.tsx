@@ -1,3 +1,4 @@
+import type { ApiFieldError } from "@/lib/apiError";
 import type { ReactNode } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -9,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SearchableDropdown } from "@/components/ui/searchable-dropdown";
 import type { CatalogOption, NamedOption } from "@/api/services/purchasing";
 import type {
   ClientPriceList,
@@ -43,6 +45,31 @@ export interface ClientFormState {
   observations: string;
 }
 
+const REQUIRED_FIELDS: [keyof ClientFormState, string][] = [
+  ["countryCode", "el país"],
+  ["documentKind", "el tipo de documento"],
+  ["documentNumber", "el número de documento"],
+  ["legalName", "la razón social o nombre"],
+  ["salespersonUserId", "el vendedor"],
+  ["sectorId", "el sector"],
+  ["subsectorId", "el subsector"],
+  ["priceListId", "la lista de precios"],
+  ["orderType", "el tipo de pedido"],
+  ["currencyCode", "la moneda"],
+  ["paymentTermId", "la forma de pago"],
+  ["commerceMethod", "el método de comercialización"],
+  ["streetType", "el tipo de vía"],
+  ["streetName", "la vía"],
+  ["streetNumber", "el número"],
+  ["district", "el distrito"],
+];
+
+export function clientFormErrors(form: ClientFormState, validPaymentTerm: boolean): ApiFieldError[] {
+  return REQUIRED_FIELDS.filter(([field]) => !form[field] || (field === "paymentTermId" && !validPaymentTerm)).map(
+    ([field, label]) => ({ field, message: `Completa ${label}.` }),
+  );
+}
+
 export const emptyClientForm = (): ClientFormState => ({
   countryCode: "PE",
   documentKind: "",
@@ -68,10 +95,6 @@ export const emptyClientForm = (): ClientFormState => ({
   district: "",
   observations: "",
 });
-
-export function isNaturalPerson(documentKind: string): boolean {
-  return documentKind === "RUC_10" || documentKind === "DNI";
-}
 
 type SellerOption = { id: number; name: string };
 
@@ -111,7 +134,7 @@ export function ClientFormFields({
   return (
     <div className="space-y-8">
       <section className="grid gap-4 md:grid-cols-2">
-        <Field label="País*" >
+        <Field label="País*" field="countryCode" >
           <Select value={form.countryCode || undefined} onValueChange={(v) => onChange("countryCode", v)}>
             <SelectTrigger><SelectValue placeholder="(Selecciona)" /></SelectTrigger>
             <SelectContent>
@@ -121,7 +144,7 @@ export function ClientFormFields({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Tipo de documento*">
+        <Field label="Tipo de documento*" field="documentKind">
           <Select value={form.documentKind || undefined} onValueChange={(v) => onChange("documentKind", v)}>
             <SelectTrigger><SelectValue placeholder="(Selecciona)" /></SelectTrigger>
             <SelectContent>
@@ -131,23 +154,23 @@ export function ClientFormFields({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Número de documento*">
+        <Field label="Número de documento*" field="documentNumber">
           <Input value={form.documentNumber} onChange={(e) => onChange("documentNumber", e.target.value)} />
         </Field>
-        <Field label="Nombre / Razón social*" className="md:col-span-2">
+        <Field label="Nombre / Razón social*" field="legalName" className="md:col-span-2">
           <Input value={form.legalName} onChange={(e) => onChange("legalName", e.target.value)} />
         </Field>
-        <Field label="Nombre comercial" className="md:col-span-2">
+        <Field label="Nombre comercial" field="tradeName" className="md:col-span-2">
           <Input value={form.tradeName} onChange={(e) => onChange("tradeName", e.target.value)} />
         </Field>
-        <Field label="Apellido paterno">
+        <Field label="Apellido paterno" field="paternalSurname">
           <Input
             disabled={!surnamesEnabled}
             value={form.paternalSurname}
             onChange={(e) => onChange("paternalSurname", e.target.value)}
           />
         </Field>
-        <Field label="Apellido materno">
+        <Field label="Apellido materno" field="maternalSurname">
           <Input
             disabled={!surnamesEnabled}
             value={form.maternalSurname}
@@ -157,63 +180,43 @@ export function ClientFormFields({
       </section>
 
       <section className="grid gap-4 md:grid-cols-2">
-        <Field label="Vendedor*">
-          <Select
-            value={form.salespersonUserId || undefined}
+        <Field label="Vendedor*" field="salespersonUserId">
+          <SearchableDropdown<string>
+            aria-label="Vendedor"
+            options={sellers.map((item) => ({ value: String(item.id), label: item.name }))}
+            value={form.salespersonUserId}
             onValueChange={(v) => onChange("salespersonUserId", v)}
-          >
-            <SelectTrigger><SelectValue placeholder="(Selecciona)" /></SelectTrigger>
-            <SelectContent>
-              {sellers.map((seller) => (
-                <SelectItem key={seller.id} value={String(seller.id)}>{seller.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         </Field>
-        <Field label="Sector*">
-          <Select
-            value={form.sectorId || undefined}
+        <Field label="Sector*" field="sectorId">
+          <SearchableDropdown<string>
+            aria-label="Sector"
+            options={sectors.map((item) => ({ value: String(item.id), label: item.name }))}
+            value={form.sectorId}
             onValueChange={(v) => {
               onChange("sectorId", v);
               onChange("subsectorId", "");
             }}
-          >
-            <SelectTrigger><SelectValue placeholder="(Selecciona)" /></SelectTrigger>
-            <SelectContent>
-              {sectors.map((item) => (
-                <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         </Field>
-        <Field label="Sub sector*">
-          <Select
-            value={form.subsectorId || undefined}
+        <Field label="Sub sector*" field="subsectorId">
+          <SearchableDropdown<string>
+            aria-label="Sub sector"
+            options={subsectors.map((item) => ({ value: String(item.id), label: item.name }))}
+            value={form.subsectorId}
             onValueChange={(v) => onChange("subsectorId", v)}
             disabled={!form.sectorId}
-          >
-            <SelectTrigger><SelectValue placeholder="(Selecciona)" /></SelectTrigger>
-            <SelectContent>
-              {subsectors.map((item) => (
-                <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         </Field>
-        <Field label="Lista de precio*">
-          <Select
-            value={form.priceListId || undefined}
+        <Field label="Lista de precio*" field="priceListId">
+          <SearchableDropdown<string>
+            aria-label="Lista de precio"
+            options={priceLists.map((item) => ({ value: String(item.id), label: item.name }))}
+            value={form.priceListId}
             onValueChange={(v) => onChange("priceListId", v)}
-          >
-            <SelectTrigger><SelectValue placeholder="(Selecciona)" /></SelectTrigger>
-            <SelectContent>
-              {priceLists.map((item) => (
-                <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         </Field>
-        <Field label="Tipo de pedido*">
+        <Field label="Tipo de pedido*" field="orderType">
           <Select value={form.orderType || undefined} onValueChange={(v) => onChange("orderType", v)}>
             <SelectTrigger><SelectValue placeholder="(Selecciona)" /></SelectTrigger>
             <SelectContent>
@@ -223,20 +226,20 @@ export function ClientFormFields({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Email">
+        <Field label="Email" field="email">
           <Input
             placeholder="Hasta 3, separar con punto y coma"
             value={form.email}
             onChange={(e) => onChange("email", e.target.value)}
           />
         </Field>
-        <Field label="Código">
+        <Field label="Código" field="code">
           <Input value={form.code} onChange={(e) => onChange("code", e.target.value)} />
         </Field>
       </section>
 
       <section className="grid gap-4 md:grid-cols-2">
-        <Field label="Método de comercialización*">
+        <Field label="Método de comercialización*" field="commerceMethod">
           <Select
             value={form.commerceMethod || undefined}
             onValueChange={(v) => onChange("commerceMethod", v)}
@@ -249,7 +252,7 @@ export function ClientFormFields({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Moneda*">
+        <Field label="Moneda*" field="currencyCode">
           <Select
             value={form.currencyCode || undefined}
             onValueChange={(v) => onChange("currencyCode", v)}
@@ -262,23 +265,18 @@ export function ClientFormFields({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Forma de pago*">
-          <Select
-            value={form.paymentTermId || undefined}
+        <Field label="Forma de pago*" field="paymentTermId">
+          <SearchableDropdown<string>
+            aria-label="Forma de pago"
+            options={paymentTerms.map((item) => ({ value: String(item.id), label: item.name }))}
+            value={form.paymentTermId}
             onValueChange={(v) => onChange("paymentTermId", v)}
-          >
-            <SelectTrigger><SelectValue placeholder="(Selecciona)" /></SelectTrigger>
-            <SelectContent>
-              {paymentTerms.map((item) => (
-                <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         </Field>
       </section>
 
       <section className="grid gap-4 md:grid-cols-2">
-        <Field label="Tipo de vía*">
+        <Field label="Tipo de vía*" field="streetType">
           <Select
             value={form.streetType || undefined}
             onValueChange={(v) => onChange("streetType", v)}
@@ -291,21 +289,21 @@ export function ClientFormFields({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Nombre calle/avenida*">
+        <Field label="Nombre calle/avenida*" field="streetName">
           <Input value={form.streetName} onChange={(e) => onChange("streetName", e.target.value)} />
         </Field>
-        <Field label="Número*">
+        <Field label="Número*" field="streetNumber">
           <Input value={form.streetNumber} onChange={(e) => onChange("streetNumber", e.target.value)} />
         </Field>
-        <Field label="Dpto">
+        <Field label="Dpto" field="apartment">
           <Input value={form.apartment} onChange={(e) => onChange("apartment", e.target.value)} />
         </Field>
-        <Field label="Distrito*" className="md:col-span-2">
+        <Field label="Distrito*" field="district" className="md:col-span-2">
           <Input value={form.district} onChange={(e) => onChange("district", e.target.value)} />
         </Field>
       </section>
 
-      <Field label="Observaciones">
+      <Field label="Observaciones" field="observations">
         <Textarea
           rows={4}
           value={form.observations}
@@ -320,13 +318,15 @@ function Field({
   label,
   children,
   className,
+  field,
 }: {
+  field?: string;
   label: string;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <div className={`space-y-2 ${className ?? ""}`}>
+    <div className={`space-y-2 ${className ?? ""}`} data-field={field}>
       <Label>{label}</Label>
       {children}
     </div>

@@ -1,0 +1,39 @@
+/* Aísla la boleta del shell del ERP al imprimir desde el navegador. */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html:has(.hr-payslip),
+  body:has(.hr-payslip),
+  body:has(.hr-payslip) *:has(.hr-payslip) {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+
+  body:has(.hr-payslip) *:has(.hr-payslip) > *:not(.hr-payslip):not(:has(.hr-payslip)),
+  body:has(.hr-payslip) > *:not(:has(.hr-payslip)) {
+    display: none !important;
+  }
+
+  .hr-payslip {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .hr-payslip section,
+  .hr-payslip tr {
+    break-inside: avoid;
+  }
+}

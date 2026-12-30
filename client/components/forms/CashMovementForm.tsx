@@ -39,7 +39,7 @@ export const CashMovementForm: React.FC<Props> = ({
   });
 
   const { data: paymentMethods } = useQuery<PaymentMethodConfig[]>({
-    queryKey: ["payment-methods"],
+    queryKey: ["treasury-payment-methods"],
     queryFn: PaymentMethodService.getAll,
   });
 
@@ -137,7 +137,7 @@ export const CashMovementForm: React.FC<Props> = ({
           <SelectContent>
             {paymentMethods?.map((pm) => (
               <SelectItem key={pm.id} value={pm.id.toString()}>
-                {pm.name} ({pm.type})
+                {pm.name} ({pm.kindLabel})
               </SelectItem>
             ))}
           </SelectContent>

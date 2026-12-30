@@ -46,14 +46,14 @@ export const updateProductAttributeValue = async (
 
 
 /**
- * 4. Elimina un valor de atributo de un producto (DELETE).
- * DELETE /api/inventory/product-attribute-values/{productId}/{attributeId}
+ * 4. Da de baja un valor de atributo de un producto.
+ * POST /api/inventory/product-attribute-values/{productId}/{attributeId}/retire
  */
 export const deleteProductAttributeValue = async (
     productId: number, 
     attributeId: number
 ): Promise<void> => {
-    await http.delete(`${API_BASE_URL}/${productId}/${attributeId}`);
+    await http.post(`${API_BASE_URL}/${productId}/${attributeId}/retire`);
 };
 
 export const getProductsByAttribute = async (attributeId: number): Promise<ProductWithAttributeDetails[]> => {

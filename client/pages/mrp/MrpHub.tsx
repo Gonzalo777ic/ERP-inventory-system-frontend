@@ -4,6 +4,7 @@ import { Factory, Layers, Loader2, Package, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { MrpService } from "@/api/services/mrpService";
 import { MrpSubNav } from "@/components/mrp/MrpSubNav";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,9 +51,10 @@ export default function MrpHub() {
           </div>
           <p className="text-sm text-muted-foreground">
             Observa productos terminados y define recetas para proyectar el
-            desgaste de componentes con las ventas de los últimos{" "}
-            {listQuery.data?.lookbackMonthsHint ?? 3} meses.
-            {MrpService.isMockMode() ? " (demo local)" : null}
+            desgaste de componentes con las ventas
+            {listQuery.data
+              ? ` de los últimos ${listQuery.data.lookbackMonthsHint} meses.`
+              : "."}
           </p>
         </div>
         <Button asChild className="gap-2 shadow-md">
@@ -89,12 +91,12 @@ export default function MrpHub() {
             <span className="ml-3">Cargando productos terminados…</span>
           </div>
         ) : listQuery.isError ? (
-          <p className="p-6 font-semibold text-destructive">
-            No se pudo cargar:{" "}
-            {listQuery.error instanceof Error
-              ? listQuery.error.message
-              : "error desconocido"}
-          </p>
+          <QueryErrorState
+            title="No se pudieron cargar los productos terminados"
+            error={listQuery.error}
+            retrying={listQuery.isFetching}
+            onRetry={() => void listQuery.refetch()}
+          />
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-16 text-muted-foreground">
             <Package className="h-8 w-8" />

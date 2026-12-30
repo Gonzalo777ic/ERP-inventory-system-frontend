@@ -2,7 +2,7 @@ import React from "react";
 import { Navigate, Outlet } from "react-router-dom";
 import { useAuth0 } from "@auth0/auth0-react";
 import { LogOut, RotateCcw } from "lucide-react";
-import { useAuthStore } from "../store/auth";
+import { readRoles, useAuthStore } from "../store/auth";
 import { BrandLoader } from "./BrandLoader";
 import { Button } from "./ui/button";
 
@@ -11,7 +11,6 @@ interface ProtectedRouteProps {
   allowedRoles?: string[];
 }
 
-const ROLE_CLAIM_KEY = "https://valeerp.local/roles";
 
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
@@ -33,7 +32,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles 
   }
 
 
-  const userRoles: string[] = (user as any)?.[ROLE_CLAIM_KEY] || [];
+  const userRoles: string[] = readRoles(user);
   const isStaff = userRoles.some((role) => role !== "ROLE_CLIENT");
 
 

@@ -1,52 +1,86 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgePercent, Loader2, ShoppingBag } from "lucide-react";
-import { toast } from "sonner";
-import { CrmService } from "../../api/services/crmService";
+import {
+  BadgePercent,
+  CalendarCheck,
+  GitBranch,
+  Inbox,
+  Loader2,
+  Plus,
+  RotateCw,
+  ShoppingBag,
+  TrendingUp,
+} from "lucide-react";
+import { toast } from "@/hooks/use-toast";
+import { readCommercialError } from "../../api/services/commercialApi";
+import {
+  CRM_QUERY_STALE_MS,
+  CrmService,
+  crmQueryKeys,
+} from "../../api/services/crmService";
+import { CommercialErrorState } from "../../components/commercial/CommercialErrorState";
 import { Button } from "../../components/ui/button";
+import { SearchableDropdown } from "../../components/ui/searchable-dropdown";
+import type { CrmOpportunityView, CrmPipelineStageDto } from "../../types/crm";
+import { CrmLoseOpportunityDialog } from "./CrmLoseOpportunityDialog";
 import { CrmOpportunityCard } from "./CrmOpportunityCard";
+import { CrmOpportunityFormDialog } from "./CrmOpportunityFormDialog";
+import { CRM_PATHS } from "./crmPaths";
+import { CrmReminderBanner } from "./CrmReminders";
+
+type MoveRequest = { opportunityId: number; stageId: number };
 
 export default function CrmOpportunitiesPage() {
   const queryClient = useQueryClient();
+  const [selectedPipelineId, setSelectedPipelineId] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [opportunityToLose, setOpportunityToLose] = useState<CrmOpportunityView | null>(null);
 
-  const stagesQuery = useQuery({
-    queryKey: ["crm-stages"],
-    queryFn: () => CrmService.listStages(),
+  const pipelinesQuery = useQuery({
+    queryKey: crmQueryKeys.pipelines(),
+    queryFn: () => CrmService.listPipelines(),
+    staleTime: CRM_QUERY_STALE_MS,
   });
 
+  const pipelines = pipelinesQuery.data ?? [];
+  const pipeline =
+    pipelines.find((p) => p.id === selectedPipelineId) ?? pipelines[0];
+  const pipelineId = pipeline?.id ?? 0;
+
   const opportunitiesQuery = useQuery({
-    queryKey: ["crm-opportunities"],
-    queryFn: () => CrmService.listOpportunities(),
+    queryKey: crmQueryKeys.pipelineOpportunities(pipelineId),
+    queryFn: () => CrmService.listOpportunities(pipelineId),
+    enabled: pipeline != null,
+    staleTime: CRM_QUERY_STALE_MS,
   });
 
   const moveMutation = useMutation({
-    mutationFn: ({
-      opportunityId,
-      stageId,
-    }: {
-      opportunityId: number;
-      stageId: number;
-    }) => CrmService.moveOpportunity(opportunityId, stageId),
+    mutationFn: ({ opportunityId, stageId }: MoveRequest) =>
+      CrmService.moveOpportunity(opportunityId, stageId),
     onSuccess: () => {
       toast.success("Oportunidad movida de etapa.");
-      queryClient.invalidateQueries({ queryKey: ["crm-opportunities"] });
-    },
-    onError: (err: unknown) => {
-      toast.error(
-        err instanceof Error ? err.message : "No se pudo mover la oportunidad.",
-      );
+      queryClient.invalidateQueries({ queryKey: crmQueryKeys.opportunities() });
     },
   });
 
-  const stages = stagesQuery.data ?? [];
+  const handleMove = (opportunity: CrmOpportunityView, stage: CrmPipelineStageDto) => {
+    if (stage.outcome === "LOST") {
+      moveMutation.reset();
+      setOpportunityToLose(opportunity);
+      return;
+    }
+    moveMutation.mutate({ opportunityId: opportunity.id, stageId: stage.id });
+  };
+
+  const stages = pipeline?.stages ?? [];
   const opportunities = opportunitiesQuery.data ?? [];
-  const isLoading = stagesQuery.isLoading || opportunitiesQuery.isLoading;
-  const isError = stagesQuery.isError || opportunitiesQuery.isError;
-  const errorMessage =
-    (stagesQuery.error instanceof Error && stagesQuery.error.message) ||
-    (opportunitiesQuery.error instanceof Error &&
-      opportunitiesQuery.error.message) ||
-    "Error al cargar el CRM.";
+  const isLoading = pipelinesQuery.isLoading || opportunitiesQuery.isLoading;
+  const failedQuery = pipelinesQuery.isError
+    ? pipelinesQuery
+    : opportunitiesQuery.isError
+      ? opportunitiesQuery
+      : null;
 
   return (
     <div className="p-6 space-y-6">
@@ -57,28 +91,118 @@ export default function CrmOpportunitiesPage() {
             <h1 className="text-3xl font-bold">CRM</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Kanban de oportunidades. Las etapas salen del pipeline configurado.
-            {CrmService.isMockMode() ? " (fixtures locales — sin API)." : ""}
+            {pipeline
+              ? `Kanban de oportunidades · ${pipeline.name}`
+              : "Kanban de oportunidades. Las etapas salen del pipeline configurado."}
           </p>
         </div>
-        <Button asChild variant="outline" className="gap-2">
-          <Link to="/sales">
-            <ShoppingBag className="h-5 w-5" />
-            Ir a Ventas
-          </Link>
-        </Button>
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
+          {pipelines.length > 1 ? (
+            <div className="w-full sm:w-64">
+              <SearchableDropdown<number>
+                options={pipelines.map((p) => ({ value: p.id, label: p.name, keywords: p.code }))}
+                value={pipelineId}
+                aria-label="Pipeline"
+                onValueChange={(value) => {
+                  if (value !== "") {
+                    moveMutation.reset();
+                    setSelectedPipelineId(value);
+                  }
+                }}
+              />
+            </div>
+          ) : null}
+          <Button asChild variant="outline" className="gap-2">
+            <Link to={CRM_PATHS.leads}>
+              <Inbox className="h-5 w-5" />
+              Leads
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="gap-2">
+            <Link to={CRM_PATHS.tasks}>
+              <CalendarCheck className="h-5 w-5" />
+              Tareas de hoy
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="gap-2">
+            <Link to={CRM_PATHS.forecast}>
+              <TrendingUp className="h-5 w-5" />
+              Pronóstico
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="gap-2">
+            <Link to={CRM_PATHS.pipelines}>
+              <GitBranch className="h-5 w-5" />
+              Pipelines
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="gap-2">
+            <Link to="/sales">
+              <ShoppingBag className="h-5 w-5" />
+              Ir a Ventas
+            </Link>
+          </Button>
+          <Button
+            className="shadow-md gap-2"
+            disabled={!pipeline}
+            onClick={() => setCreating(true)}
+          >
+            <Plus className="h-5 w-5" />
+            Nueva oportunidad
+          </Button>
+        </div>
       </div>
+
+      <CrmReminderBanner />
+
+      {moveMutation.isError && moveMutation.variables ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="text-sm text-destructive">
+            {readCommercialError(moveMutation.error, "No se pudo mover la oportunidad.")}
+          </p>
+          <div className="flex gap-3">
+            <Button variant="ghost" onClick={() => moveMutation.reset()}>
+              Descartar
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => moveMutation.mutate(moveMutation.variables)}
+            >
+              <RotateCw className="h-5 w-5" />
+              Reintentar
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {isLoading ? (
         <div className="flex items-center justify-center py-10 text-muted-foreground">
           <Loader2 className="h-8 w-8 animate-spin" />
           <span className="ml-3">Cargando pipeline…</span>
         </div>
-      ) : isError ? (
-        <p className="text-center py-10 text-destructive">{errorMessage}</p>
+      ) : failedQuery ? (
+        <CommercialErrorState
+          error={failedQuery.error}
+          fallback="Error al cargar el CRM."
+          retrying={failedQuery.isFetching}
+          onRetry={() => void failedQuery.refetch()}
+        />
+      ) : !pipeline ? (
+        <p className="text-center py-10 text-muted-foreground">
+          No hay pipelines configurados.{" "}
+          <Link to={CRM_PATHS.pipelines} className="text-primary hover:underline">
+            Configurar pipelines
+          </Link>
+        </p>
       ) : stages.length === 0 ? (
         <p className="text-center py-10 text-muted-foreground">
-          No hay etapas activas en el pipeline.
+          No hay etapas activas en el pipeline.{" "}
+          <Link to={CRM_PATHS.pipelines} className="text-primary hover:underline">
+            Configurar etapas
+          </Link>
         </p>
       ) : (
         <div className="flex gap-4 overflow-x-auto pb-2">
@@ -100,7 +224,7 @@ export default function CrmOpportunitiesPage() {
                     </span>
                   </div>
                   <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                    {stage.code}
+                    {stage.code} · {stage.probability} %
                   </p>
                 </header>
 
@@ -116,9 +240,7 @@ export default function CrmOpportunitiesPage() {
                         opportunity={opportunity}
                         stages={stages}
                         moving={moveMutation.isPending}
-                        onMove={(opportunityId, stageId) =>
-                          moveMutation.mutate({ opportunityId, stageId })
-                        }
+                        onMove={handleMove}
                       />
                     ))
                   )}
@@ -128,6 +250,21 @@ export default function CrmOpportunitiesPage() {
           })}
         </div>
       )}
+
+      {creating && pipeline ? (
+        <CrmOpportunityFormDialog
+          initialPipelineId={pipeline.id}
+          onCreated={(opportunity) => setSelectedPipelineId(opportunity.pipelineId)}
+          onClose={() => setCreating(false)}
+        />
+      ) : null}
+
+      {opportunityToLose ? (
+        <CrmLoseOpportunityDialog
+          opportunity={opportunityToLose}
+          onClose={() => setOpportunityToLose(null)}
+        />
+      ) : null}
     </div>
   );
 }

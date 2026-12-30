@@ -11,9 +11,21 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { toast } from "sonner";
-import { StockOpsService } from "../api/services/stockOpsService";
+import { toast } from "@/hooks/use-toast";
+import { readApiError } from "@/lib/apiError";
+import {
+  filterPickings,
+  labelPicking,
+  StockOpsService,
+} from "../api/services/stockOpsService";
+import {
+  InventoryLabelsNotice,
+  useInventoryLabels,
+} from "../components/inventory/InventoryLabelsNotice";
+import { useInternalLocations } from "@/components/inventory/InternalLocationSelect";
+import { usesFefo } from "@/components/inventory/PickingLineEditor";
 import { PickingCreateDialog } from "../components/inventory/PickingCreateDialog";
+import { QueryErrorState } from "../components/QueryErrorState";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -26,6 +38,7 @@ import {
   TableRow,
 } from "../components/ui/table";
 import {
+  OPEN_PICKING_STATUSES,
   OPERATION_TYPE_LABELS,
   PICKING_STATUS_BADGE,
   PICKING_STATUS_LABELS,
@@ -48,11 +61,7 @@ function formatInstant(iso: string | null): string {
 }
 
 function canCancel(status: PickingStatus): boolean {
-  return status === "DRAFT" || status === "CONFIRMED";
-}
-
-function readError(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+  return OPEN_PICKING_STATUSES.includes(status);
 }
 
 export default function StockPickings() {
@@ -72,17 +81,11 @@ export default function StockPickings() {
     queryClient.invalidateQueries({ queryKey: ["stock-dashboard"] });
   };
 
+  const catalog = useInventoryLabels();
+
   const listQuery = useQuery({
-    queryKey: [
-      "stock-pickings",
-      statusFilter === "ALL" ? undefined : statusFilter,
-      search,
-    ],
-    queryFn: () =>
-      StockOpsService.listPickings({
-        search: search || undefined,
-        status: statusFilter === "ALL" ? undefined : statusFilter,
-      }),
+    queryKey: ["stock-pickings"],
+    queryFn: () => StockOpsService.listPickings(),
     staleTime: 15_000,
   });
 
@@ -94,7 +97,7 @@ export default function StockPickings() {
       invalidate();
     },
     onError: (error: unknown) =>
-      toast.error(readError(error, "No se pudo confirmar el picking.")),
+      toast.error(readApiError(error, "No se pudo confirmar el picking.")),
   });
 
   const completeMutation = useMutation({
@@ -105,7 +108,7 @@ export default function StockPickings() {
       invalidate();
     },
     onError: (error: unknown) =>
-      toast.error(readError(error, "No se pudo completar el picking.")),
+      toast.error(readApiError(error, "No se pudo completar el picking.")),
   });
 
   const cancelMutation = useMutation({
@@ -117,14 +120,18 @@ export default function StockPickings() {
       invalidate();
     },
     onError: (error: unknown) =>
-      toast.error(readError(error, "No se pudo anular el picking.")),
+      toast.error(readApiError(error, "No se pudo anular el picking.")),
   });
 
   const rows = useMemo(() => {
-    const data = listQuery.data ?? [];
+    const labeled = (listQuery.data ?? []).map((p) => labelPicking(p, catalog.labels));
+    const data = filterPickings(labeled, {
+      search,
+      status: statusFilter === "ALL" ? undefined : statusFilter,
+    });
     if (!typeFilter) return data;
     return data.filter((picking) => picking.operationType === typeFilter);
-  }, [listQuery.data, typeFilter]);
+  }, [listQuery.data, catalog.labels, search, statusFilter, typeFilter]);
 
   const busy =
     confirmMutation.isPending ||
@@ -202,6 +209,8 @@ export default function StockPickings() {
         </p>
       ) : null}
 
+      <InventoryLabelsNotice source={catalog} />
+
       <section className="overflow-hidden rounded-lg border border-border bg-card shadow-xl">
         {listQuery.isLoading ? (
           <div className="flex items-center justify-center py-16 text-muted-foreground">
@@ -209,12 +218,12 @@ export default function StockPickings() {
             <span className="ml-3">Cargando pickings…</span>
           </div>
         ) : listQuery.isError ? (
-          <p className="p-6 font-semibold text-destructive">
-            Error:{" "}
-            {listQuery.error instanceof Error
-              ? listQuery.error.message
-              : "desconocido"}
-          </p>
+          <QueryErrorState
+            title="No se pudieron cargar los pickings"
+            error={listQuery.error}
+            retrying={listQuery.isFetching}
+            onRetry={() => void listQuery.refetch()}
+          />
         ) : rows.length === 0 ? (
           <p className="py-10 text-center text-muted-foreground">
             No hay pickings para mostrar. Crea uno para iniciar el flujo.
@@ -228,8 +237,7 @@ export default function StockPickings() {
                 <TableHead>Estado</TableHead>
                 <TableHead>Origen → Destino</TableHead>
                 <TableHead>Creado</TableHead>
-                <TableHead className="text-right">Demanda</TableHead>
-                <TableHead className="text-right">Hecho</TableHead>
+                <TableHead className="text-right">Líneas</TableHead>
                 <TableHead className="text-center">Acciones</TableHead>
               </TableRow>
             </TableHeader>
@@ -253,9 +261,8 @@ export default function StockPickings() {
                     {formatInstant(picking.scheduledAt)}
                   </TableCell>
                   <TableCell className="text-right font-bold">
-                    {picking.totalDemandQty}
+                    {picking.lines.length}
                   </TableCell>
-                  <TableCell className="text-right">{picking.totalDoneQty}</TableCell>
                   <TableCell className="text-center">
                     <div className="flex justify-center gap-2">
                       <Button
@@ -309,7 +316,7 @@ export default function StockPickings() {
 
       {selected ? (
         <PickingDetailPanel
-          picking={selected}
+          picking={labelPicking(selected, catalog.labels)}
           busy={busy}
           onClose={() => setSelected(null)}
           onConfirm={() => confirmMutation.mutate(selected.id)}
@@ -378,6 +385,11 @@ function PickingDetailPanel({
   onComplete: () => void;
   onCancel: () => void;
 }) {
+  const sourceLocations = useInternalLocations(picking.sourceWarehouseId);
+  const destinationLocations = useInternalLocations(picking.destinationWarehouseId);
+  const locations = [...(sourceLocations.data ?? []), ...(destinationLocations.data ?? [])];
+  const locationCode = (id: number | null | undefined) =>
+    id == null ? "—" : (locations.find((location) => location.id === id)?.code ?? `#${id}`);
   return (
     <section className="space-y-0 overflow-hidden rounded-lg border border-border bg-card shadow-xl">
       <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -421,9 +433,9 @@ function PickingDetailPanel({
             <TableHead>SKU</TableHead>
             <TableHead>Producto</TableHead>
             <TableHead>Lote</TableHead>
-            <TableHead className="text-right">Demanda</TableHead>
-            <TableHead className="text-right">Reservado</TableHead>
-            <TableHead className="text-right">Hecho</TableHead>
+            <TableHead>Ubicación</TableHead>
+            <TableHead className="text-right">Cantidad</TableHead>
+            <TableHead>Reserva</TableHead>
             <TableHead>UdM</TableHead>
           </TableRow>
         </TableHeader>
@@ -432,10 +444,18 @@ function PickingDetailPanel({
             <TableRow key={line.id} className="transition-colors duration-150">
               <TableCell className="font-medium">{line.productSku}</TableCell>
               <TableCell>{line.productName}</TableCell>
-              <TableCell>{line.lotNumber ?? "—"}</TableCell>
-              <TableCell className="text-right font-bold">{line.demandQty}</TableCell>
-              <TableCell className="text-right">{line.reservedQty}</TableCell>
-              <TableCell className="text-right">{line.doneQty}</TableCell>
+              <TableCell>
+                {line.serialNumber ?? line.lotNumber ?? (usesFefo(picking.operationType) ? "FEFO al confirmar" : "—")}
+              </TableCell>
+              <TableCell className="text-sm">
+                {locationCode(line.sourceLocationId)} → {locationCode(line.destinationLocationId)}
+              </TableCell>
+              <TableCell className="text-right font-bold">{line.quantity}</TableCell>
+              <TableCell>
+                <Badge variant={line.reserved ? "info" : "neutral"}>
+                  {line.reserved ? "Reservada" : "Sin reserva"}
+                </Badge>
+              </TableCell>
               <TableCell>{line.uom}</TableCell>
             </TableRow>
           ))}

@@ -1,20 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
+  BarChart3,
+  CheckSquare,
   ClipboardList,
+  FileSignature,
   FileText,
   GitCompareArrows,
   Loader2,
   PackageCheck,
+  Receipt,
+  Undo2,
 } from "lucide-react";
 import { ProcurementService } from "@/api/services/procurement";
 import { ComprasSubNav } from "@/components/compras/ComprasSubNav";
+import { ErrorState } from "@/components/compras/DocumentScreen";
 import { Button } from "@/components/ui/button";
+import { PROCUREMENT_PATHS } from "./procurementPaths";
 
 const PIPELINE_STALE_MS = 30_000;
 
 export default function PurchasesHub() {
-  const { data: counts, isLoading } = useQuery({
+  const { data: counts, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: ["procurement-pipeline"],
     queryFn: () => ProcurementService.pipelineCounts(),
     staleTime: PIPELINE_STALE_MS,
@@ -67,16 +74,25 @@ export default function PurchasesHub() {
             Resumen
           </h2>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 divide-x divide-border">
-          <SummaryCell label="Cotizaciones abiertas" value={counts?.rfqOpen ?? 0} />
-          <SummaryCell label="OC activas" value={counts?.ordersOpen ?? 0} />
-          <SummaryCell
-            label="Por recibir"
-            value={counts?.toReceive ?? 0}
-            emphasize
+        {isError ? (
+          <ErrorState
+            error={error}
+            fallback="No se pudo cargar el resumen de compras."
+            retrying={isFetching}
+            onRetry={() => refetch()}
           />
-          <SummaryCell label="OC cerradas" value={counts?.closed ?? 0} />
-        </div>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-4 divide-x divide-border">
+            <SummaryCell label="Cotizaciones abiertas" value={counts?.rfqOpen ?? 0} />
+            <SummaryCell label="OC activas" value={counts?.ordersOpen ?? 0} />
+            <SummaryCell
+              label="Por recibir"
+              value={counts?.toReceive ?? 0}
+              emphasize
+            />
+            <SummaryCell label="OC cerradas" value={counts?.closed ?? 0} />
+          </div>
+        )}
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -97,6 +113,36 @@ export default function PurchasesHub() {
           title="Órdenes de compra"
           description="Documento formal para recepción e ingreso de productos."
           icon={PackageCheck}
+        />
+        <QuickLink
+          to="/compras/facturas-proveedor"
+          title="Facturas de proveedor"
+          description="Comprobantes de proveedores por contabilizar y pagar."
+          icon={Receipt}
+        />
+        <QuickLink
+          to="/compras/devoluciones-proveedor"
+          title="Devoluciones a proveedor"
+          description="Salida de mercadería devuelta sobre una orden de compra."
+          icon={Undo2}
+        />
+        <QuickLink
+          to="/compras/acuerdos-marco"
+          title="Acuerdos marco"
+          description="Precios pactados por proveedor y periodo."
+          icon={FileSignature}
+        />
+        <QuickLink
+          to={PROCUREMENT_PATHS.approvals}
+          title="Aprobaciones"
+          description="Órdenes pendientes de aprobación según su monto."
+          icon={CheckSquare}
+        />
+        <QuickLink
+          to={PROCUREMENT_PATHS.report}
+          title="Reporte de compras"
+          description="Compras por proveedor, categoría y periodo."
+          icon={BarChart3}
         />
       </div>
     </div>

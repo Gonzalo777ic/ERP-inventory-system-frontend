@@ -1,3 +1,5 @@
+import { FormGuard } from "@/components/FormErrorSummary";
+import { readApiError } from "@/lib/apiError";
 import React from 'react';
 import { useForm } from 'react-hook-form';
 
@@ -7,7 +9,7 @@ import { Brand } from '../../types';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from "@/hooks/use-toast";
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createBrand, updateBrand } from '../../api/services/brand'; 
 import { 
@@ -71,8 +73,8 @@ const BrandForm: React.FC<BrandFormProps> = ({ initialData, onSuccess, onClose }
             onSuccess();
             onClose();
         },
-        onError: (error: any) => {
-            const errorMessage = error.response?.data?.message || `Error al ${isEditMode ? 'actualizar' : 'crear'} la marca.`;
+        onError: (error) => {
+            const errorMessage = readApiError(error, `Error al ${isEditMode ? 'actualizar' : 'crear'} la marca.`);
             toast.error(errorMessage);
         },
     });
@@ -84,6 +86,7 @@ const BrandForm: React.FC<BrandFormProps> = ({ initialData, onSuccess, onClose }
     return (
         <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+              <FormGuard form={form} submitError={mutation.error} />
                 
                 <FormField
                     control={form.control}

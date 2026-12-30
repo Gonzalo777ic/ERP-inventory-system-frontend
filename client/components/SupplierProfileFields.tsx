@@ -6,6 +6,7 @@ import type { NamedOption, PurchasingReference } from "../api/services/purchasin
 import type { TaxRate } from "../api/services/taxRate";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { SearchableDropdown } from "./ui/searchable-dropdown";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 export type SupplierFormValues = z.infer<typeof SupplierSchema>;
@@ -47,6 +48,31 @@ function CodeSelect({
   );
 }
 
+function SearchSelect({
+  value,
+  onChange,
+  options,
+  placeholder,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: { value: string; label: string; keywords?: string }[];
+  placeholder: string;
+}) {
+  return (
+    <SearchableDropdown<string>
+      options={options}
+      value={value}
+      onValueChange={(next) => next && onChange(next)}
+      placeholder={placeholder}
+      aria-label={placeholder}
+    />
+  );
+}
+
+const codeOptions = (options: { code: string; label: string }[] | undefined) =>
+  (options ?? []).map((option) => ({ value: option.code, label: option.label, keywords: option.code }));
+
 export default function SupplierProfileFields({
   form,
   reference,
@@ -67,10 +93,10 @@ export default function SupplierProfileFields({
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <Field label="País" error={errors.countryCode?.message}>
-        <CodeSelect
+        <SearchSelect
           value={form.watch("countryCode")}
           onChange={(value) => set("countryCode", value)}
-          options={reference?.countries}
+          options={codeOptions(reference?.countries)}
           placeholder="País"
         />
       </Field>
@@ -112,64 +138,42 @@ export default function SupplierProfileFields({
         <Input {...form.register("mtcAuthorization")} />
       </Field>
       <Field label="Tipo de comprobante" error={errors.voucherTypeId?.message}>
-        <Select
-          value={form.watch("voucherTypeId") ? String(form.watch("voucherTypeId")) : undefined}
-          onValueChange={(value) => set("voucherTypeId", value)}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder="Tipo de comprobante" />
-          </SelectTrigger>
-          <SelectContent>
-            {vouchers.map((item) => (
-              <SelectItem key={item.id} value={String(item.id)}>
-                {item.code} — {item.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchSelect
+          value={form.watch("voucherTypeId") ? String(form.watch("voucherTypeId")) : ""}
+          onChange={(value) => set("voucherTypeId", value)}
+          options={vouchers.map((item) => ({ value: String(item.id), label: `${item.code} — ${item.name}` }))}
+          placeholder="Tipo de comprobante"
+        />
       </Field>
       <Field label="Moneda" error={errors.currencyCode?.message}>
-        <CodeSelect
+        <SearchSelect
           value={form.watch("currencyCode")}
           onChange={(value) => set("currencyCode", value)}
-          options={reference?.currencies}
+          options={codeOptions(reference?.currencies)}
           placeholder="Moneda"
         />
       </Field>
       <Field label="Forma de pago" error={errors.paymentTermId?.message}>
-        <Select
-          value={form.watch("paymentTermId") ? String(form.watch("paymentTermId")) : undefined}
-          onValueChange={(value) => set("paymentTermId", value)}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder="Forma de pago" />
-          </SelectTrigger>
-          <SelectContent>
-            {terms.map((item) => (
-              <SelectItem key={item.id} value={String(item.id)}>
-                {item.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchSelect
+          value={form.watch("paymentTermId") ? String(form.watch("paymentTermId")) : ""}
+          onChange={(value) => set("paymentTermId", value)}
+          options={terms.map((item) => ({ value: String(item.id), label: item.name }))}
+          placeholder="Forma de pago"
+        />
       </Field>
       <Field label="Tasa de impuestos" error={errors.taxRateId?.message}>
-        <Select
-          value={form.watch("taxRateId") ? String(form.watch("taxRateId")) : undefined}
-          onValueChange={(value) => set("taxRateId", value)}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder="Tasa de impuestos" />
-          </SelectTrigger>
-          <SelectContent>
-            {taxes.map((item) => (
-              <SelectItem key={item.id} value={String(item.id)}>
-                {item.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchSelect
+          value={form.watch("taxRateId") ? String(form.watch("taxRateId")) : ""}
+          onChange={(value) => set("taxRateId", value)}
+          options={taxes.map((item) => ({ value: String(item.id), label: item.name }))}
+          placeholder="Tasa de impuestos"
+        />
       </Field>
+      <div className="md:col-span-2">
+        <Field label="Domicilio fiscal" error={errors.address?.message}>
+          <Input {...form.register("address")} />
+        </Field>
+      </div>
       <Field label="Tipo de vía" error={errors.streetType?.message}>
         <CodeSelect
           value={form.watch("streetType") ?? ""}

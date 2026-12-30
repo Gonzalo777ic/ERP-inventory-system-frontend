@@ -1,4 +1,7 @@
 import React, { useState, useEffect } from "react";
+import { FormErrorSummary, toFieldErrors, UnsavedChangesGuard } from "@/components/FormErrorSummary";
+import { confirmDiscardChanges } from "@/hooks/useUnsavedChanges";
+import { readApiError, type ApiFieldError } from "@/lib/apiError";
 import { useToast } from "@/hooks/use-toast";
 import { Sale, SaleReturnType, SaleReturnRequestPayload } from "@/types/store";
 import { SaleReturnService } from "@/api/services/saleReturnService";
@@ -44,6 +47,8 @@ export const SaleReturnForm: React.FC<SaleReturnFormProps> = ({
 
     const [returnQuantities, setReturnQuantities] = useState<Record<number, number>>({});
     const [reason, setReason] = useState("");
+    const [errors, setErrors] = useState<ApiFieldError[]>([]);
+    const [submitError, setSubmitError] = useState<unknown>(null);
 
 
     useEffect(() => {
@@ -53,6 +58,8 @@ export const SaleReturnForm: React.FC<SaleReturnFormProps> = ({
             sale.details?.forEach(d => initialQtys[d.id] = 0);
             setReturnQuantities(initialQtys);
             setReason("");
+            setErrors([]);
+            setSubmitError(null);
         }
     }, [open, sale]);
 
@@ -64,10 +71,7 @@ export const SaleReturnForm: React.FC<SaleReturnFormProps> = ({
     };
 
     const handleSubmitReturn = async () => {
-        if (!sale || !reason.trim()) {
-            toast({ title: "Faltan datos", description: "Ingrese el motivo de la devolución.", variant: "destructive" });
-            return;
-        }
+        if (!sale) return;
 
 
         const itemsToReturn = Object.entries(returnQuantities)
@@ -77,10 +81,13 @@ export const SaleReturnForm: React.FC<SaleReturnFormProps> = ({
                 quantity: qty
             }));
 
-        if (itemsToReturn.length === 0) {
-            toast({ title: "Sin items", description: "Seleccione al menos un producto para devolver.", variant: "destructive" });
-            return;
-        }
+        const nextErrors = toFieldErrors({
+            items: itemsToReturn.length === 0 ? "Seleccione al menos un producto para devolver." : undefined,
+            reason: reason.trim() ? undefined : "Ingrese el motivo de la devolución.",
+        });
+        setErrors(nextErrors);
+        setSubmitError(null);
+        if (nextErrors.length > 0) return;
 
         setIsLoading(true);
         try {
@@ -111,11 +118,12 @@ export const SaleReturnForm: React.FC<SaleReturnFormProps> = ({
             onOpenChange(false);
             onSuccess();
 
-        } catch (error: any) {
+        } catch (error) {
+            setSubmitError(error);
             console.error(error);
             toast({
                 title: "Error",
-                description: "No se pudo procesar la devolución.",
+                description: readApiError(error, "No se pudo procesar la devolución."),
                 variant: "destructive"
             });
         } finally {
@@ -135,7 +143,9 @@ export const SaleReturnForm: React.FC<SaleReturnFormProps> = ({
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="space-y-6 py-4">
+                <div className="space-y-6 py-4" data-form-root>
+                    <UnsavedChangesGuard dirty={Boolean(reason.trim()) || Object.values(returnQuantities).some((qty) => qty > 0)} />
+                    <FormErrorSummary errors={errors} submitError={submitError} fallback="No se pudo procesar la devolución." />
                     {}
                     <div className="grid grid-cols-3 gap-4 text-sm bg-slate-50 p-3 rounded-md border">
                         <div>
@@ -153,7 +163,7 @@ export const SaleReturnForm: React.FC<SaleReturnFormProps> = ({
                     </div>
 
                     {}
-                    <div className="border rounded-md max-h-[300px] overflow-auto">
+                    <div className="border rounded-md max-h-[300px] overflow-auto" data-field="items">
                         <Table>
                             <TableHeader>
                                 <TableRow>
@@ -195,6 +205,7 @@ export const SaleReturnForm: React.FC<SaleReturnFormProps> = ({
                     <div className="space-y-2">
                         <Label>Motivo de la Devolución <span className="text-red-500">*</span></Label>
                         <Textarea 
+                            name="reason"
                             placeholder="Ej: Producto defectuoso, Cambio de opinión..."
                             value={reason}
                             onChange={(e) => setReason(e.target.value)}
@@ -211,10 +222,10 @@ export const SaleReturnForm: React.FC<SaleReturnFormProps> = ({
                 </div>
 
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+                    <Button variant="outline" onClick={() => void confirmDiscardChanges().then((ok) => ok && onOpenChange(false))}>Cancelar</Button>
                     <Button 
                         onClick={handleSubmitReturn} 
-                        disabled={isLoading || !reason}
+                        disabled={isLoading}
                         className="bg-red-600 hover:bg-red-700 text-white"
                     >
                         {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

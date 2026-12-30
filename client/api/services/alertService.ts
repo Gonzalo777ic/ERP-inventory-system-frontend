@@ -43,7 +43,7 @@ export const updateAlertStatus = async (id: number, status: AlertStatus): Promis
 };
 
 /**
- * Elimina una alerta del historial.
+ * Da de baja una alerta.
  */
 export const deleteAlert = async (id: number): Promise<void> => {
     await http.delete(`${API_BASE_URL}/${id}`);

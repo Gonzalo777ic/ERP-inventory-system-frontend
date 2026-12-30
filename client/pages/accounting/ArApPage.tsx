@@ -1,13 +1,16 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { canPayPayable, PayablePaymentForm } from "@/components/accounting/PayablePaymentForm";
+import { useState } from "react";
 import { Eye, Loader2, Scale, Search } from "lucide-react";
 import { AccountingService } from "@/api/services/accountingService";
-import { ContabilidadSubNav } from "@/components/accounting/ContabilidadSubNav";
+import { AccountingErrorState } from "@/components/accounting/AccountingErrorState";
 import {
-  buildAccountLookup,
-  resolveAccountLabel,
-  type AccountLookup,
-} from "@/components/accounting/accountLookup";
+  combinedQueryError,
+  formatAccountRef,
+  formatAccountingDate,
+  formatAccountingMoney,
+} from "@/components/accounting/accountingFormat";
+import { ContabilidadSubNav } from "@/components/accounting/ContabilidadSubNav";
+import { useAccountingQuery } from "@/components/accounting/useAccountingCompany";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,42 +35,27 @@ import {
   LEDGER_STATUS_BADGE,
   LEDGER_STATUS_LABELS,
 } from "@/data/accountingLabels";
-import { formatCurrency, formatDate } from "@/utils/format";
 import {
-  ACCOUNTING_DISPLAY_CURRENCY,
-  type AccountsPayableDoc,
-  type AccountsReceivableDoc,
-  type LedgerInstallment,
-} from "@/types/accounting";
+  ConversionError,
+  ConvertedAmount,
+  conversionOf,
+  useConversions,
+} from "@/pages/treasury/CurrencyConversion";
+import type { LedgerDocument, LedgerInstallment } from "@/types/accounting";
 
-type LedgerRow =
-  | { side: "AR"; doc: AccountsReceivableDoc }
-  | { side: "AP"; doc: AccountsPayableDoc };
+const ledgerConversion = (key: string | number, amount: number, doc: LedgerDocument) =>
+  conversionOf(key, { amount, currency: doc.currency }, doc.issueDate);
+
+type LedgerRow = { side: "AR" | "AP"; doc: LedgerDocument };
 
 export default function ArApPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [tab, setTab] = useState<"ar" | "ap">("ar");
   const [selected, setSelected] = useState<LedgerRow | null>(null);
 
-  const accountsQuery = useQuery({
-    queryKey: ["accounting-accounts"],
-    queryFn: () => AccountingService.listAccounts(),
-  });
+  const arQuery = useAccountingQuery(["accounting-ar"], AccountingService.listAccountsReceivable);
 
-  const arQuery = useQuery({
-    queryKey: ["accounting-ar"],
-    queryFn: () => AccountingService.listAccountsReceivable(),
-  });
-
-  const apQuery = useQuery({
-    queryKey: ["accounting-ap"],
-    queryFn: () => AccountingService.listAccountsPayable(),
-  });
-
-  const accountLookup = useMemo(
-    () => buildAccountLookup(accountsQuery.data ?? []),
-    [accountsQuery.data],
-  );
+  const apQuery = useAccountingQuery(["accounting-ap"], AccountingService.listAccountsPayable);
 
   const filterDocs = <T extends { number: string; partnerName: string }>(
     rows: T[],
@@ -81,10 +69,6 @@ export default function ArApPage() {
 
   const arRows = filterDocs(arQuery.data ?? []);
   const apRows = filterDocs(apQuery.data ?? []);
-  const money = (n: number) =>
-    formatCurrency(n, ACCOUNTING_DISPLAY_CURRENCY);
-  const isLoading =
-    accountsQuery.isLoading || arQuery.isLoading || apQuery.isLoading;
 
   return (
     <div className="p-6 space-y-6">
@@ -95,9 +79,7 @@ export default function ArApPage() {
             <h1 className="text-3xl font-bold">CxC / CxP</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Cartera por cobrar y por pagar. Cuenta contable desde el plan
-            cargado.
-            {AccountingService.isMockMode() ? " (demo local)" : null}
+            Cartera por cobrar y por pagar con sus cuotas y vencimientos.
           </p>
         </div>
         <div className="relative w-full max-w-xs">
@@ -126,47 +108,21 @@ export default function ArApPage() {
 
         <TabsContent value="ar" className="mt-0">
           <LedgerTable
-            isLoading={isLoading}
-            isError={arQuery.isError}
+            isLoading={arQuery.isLoading}
+            loadError={combinedQueryError([arQuery])}
             emptyLabel="No hay documentos por cobrar."
-            rows={arRows.map((doc) => ({
-              id: doc.id,
-              number: doc.number,
-              partnerName: doc.partnerName,
-              invoiceNumber: doc.invoiceNumber,
-              issueDate: doc.issueDate,
-              dueDate: doc.dueDate,
-              totalAmount: doc.totalAmount,
-              paidAmount: doc.paidAmount,
-              status: doc.status,
-              accountId: doc.receivableAccountId,
-              onOpen: () => setSelected({ side: "AR", doc }),
-            }))}
-            accountLookup={accountLookup}
-            money={money}
+            rows={arRows}
+            onOpen={(doc) => setSelected({ side: "AR", doc })}
           />
         </TabsContent>
 
         <TabsContent value="ap" className="mt-0">
           <LedgerTable
-            isLoading={isLoading}
-            isError={apQuery.isError}
+            isLoading={apQuery.isLoading}
+            loadError={combinedQueryError([apQuery])}
             emptyLabel="No hay documentos por pagar."
-            rows={apRows.map((doc) => ({
-              id: doc.id,
-              number: doc.number,
-              partnerName: doc.partnerName,
-              invoiceNumber: doc.invoiceNumber,
-              issueDate: doc.issueDate,
-              dueDate: doc.dueDate,
-              totalAmount: doc.totalAmount,
-              paidAmount: doc.paidAmount,
-              status: doc.status,
-              accountId: doc.payableAccountId,
-              onOpen: () => setSelected({ side: "AP", doc }),
-            }))}
-            accountLookup={accountLookup}
-            money={money}
+            rows={apRows}
+            onOpen={(doc) => setSelected({ side: "AP", doc })}
           />
         </TabsContent>
       </Tabs>
@@ -175,52 +131,38 @@ export default function ArApPage() {
         open={!!selected}
         onOpenChange={(open) => !open && setSelected(null)}
         row={selected}
-        accountLookup={accountLookup}
       />
     </div>
   );
 }
 
-type LedgerTableRow = {
-  id: number;
-  number: string;
-  partnerName: string;
-  invoiceNumber: string;
-  issueDate: string;
-  dueDate: string;
-  totalAmount: number;
-  paidAmount: number;
-  status: AccountsReceivableDoc["status"];
-  accountId: number;
-  onOpen: () => void;
-};
-
 function LedgerTable({
   isLoading,
-  isError,
+  loadError,
   emptyLabel,
   rows,
-  accountLookup,
-  money,
+  onOpen,
 }: {
   isLoading: boolean;
-  isError: boolean;
+  loadError: ReturnType<typeof combinedQueryError>;
   emptyLabel: string;
-  rows: LedgerTableRow[];
-  accountLookup: AccountLookup;
-  money: (n: number) => string;
+  rows: LedgerDocument[];
+  onOpen: (doc: LedgerDocument) => void;
 }) {
+  const conversions = useConversions(rows.map((row) => ledgerConversion(row.id, row.balance, row)));
   return (
     <div className="rounded-lg bg-card shadow-xl overflow-hidden border border-border">
+      <ConversionError conversions={conversions} />
       {isLoading ? (
         <div className="flex justify-center items-center py-16">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
           <span className="ml-3 text-muted-foreground">Cargando cartera…</span>
         </div>
-      ) : isError ? (
-        <p className="text-center py-10 text-destructive">
-          No se pudo cargar la cartera.
-        </p>
+      ) : loadError ? (
+        <AccountingErrorState
+          title="No se pudo cargar la cartera."
+          {...loadError}
+        />
       ) : rows.length === 0 ? (
         <p className="text-center py-10 text-muted-foreground">{emptyLabel}</p>
       ) : (
@@ -238,57 +180,51 @@ function LedgerTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((row) => {
-              const account = resolveAccountLabel(
-                accountLookup,
-                row.accountId,
-              );
-              const balance = Math.max(0, row.totalAmount - row.paidAmount);
-              return (
-                <TableRow
-                  key={row.id}
-                  className="transition-colors duration-150"
-                >
-                  <TableCell className="font-medium font-mono">
-                    {row.number}
-                  </TableCell>
-                  <TableCell className="font-medium">
-                    {row.partnerName}
-                  </TableCell>
-                  <TableCell className="font-mono text-sm">
-                    {row.invoiceNumber || "—"}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">
-                    {account.code}
-                    <span className="block text-muted-foreground font-sans">
-                      {account.name}
-                    </span>
-                  </TableCell>
-                  <TableCell>{formatDate(row.dueDate)}</TableCell>
-                  <TableCell className="text-right font-bold">
-                    {money(balance)}
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <Badge
-                      variant={LEDGER_STATUS_BADGE[row.status]}
-                      className="border-0"
-                    >
-                      {LEDGER_STATUS_LABELS[row.status]}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Ver ${row.number}`}
-                      onClick={row.onOpen}
-                    >
-                      <Eye className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
+            {rows.map((row) => (
+              <TableRow
+                key={row.id}
+                className="transition-colors duration-150"
+              >
+                <TableCell className="font-medium font-mono">
+                  {row.number}
+                </TableCell>
+                <TableCell className="font-medium">
+                  {row.partnerName}
+                </TableCell>
+                <TableCell className="font-mono text-sm">
+                  {row.invoiceNumber || "—"}
+                </TableCell>
+                <TableCell className="font-mono text-xs">
+                  {row.account?.code ?? "—"}
+                  <span className="block text-muted-foreground font-sans">
+                    {row.account?.name ?? "Sin cuenta configurada"}
+                  </span>
+                </TableCell>
+                <TableCell>{formatAccountingDate(row.dueDate)}</TableCell>
+                <TableCell className="text-right font-bold tabular-nums">
+                  {formatAccountingMoney(row.balance, row.currency)}
+                  <ConvertedAmount result={conversions.get(row.id)} />
+                </TableCell>
+                <TableCell className="text-center">
+                  <Badge
+                    variant={LEDGER_STATUS_BADGE[row.status]}
+                    className="border-0"
+                  >
+                    {LEDGER_STATUS_LABELS[row.status]}
+                  </Badge>
+                </TableCell>
+                <TableCell>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Ver ${row.number}`}
+                    onClick={() => onOpen(row)}
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       )}
@@ -300,31 +236,38 @@ function LedgerDetailDialog({
   open,
   onOpenChange,
   row,
-  accountLookup,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   row: LedgerRow | null;
-  accountLookup: AccountLookup;
 }) {
+  const conversions = useConversions(
+    row
+      ? [
+          ledgerConversion("total", row.doc.totalAmount, row.doc),
+          ledgerConversion("paid", row.doc.paidAmount, row.doc),
+          ...row.doc.installments.flatMap((inst) => [
+            ledgerConversion(`expected-${inst.id}`, inst.expectedAmount, row.doc),
+            ledgerConversion(`paid-${inst.id}`, inst.paidAmount, row.doc),
+          ]),
+        ]
+      : [],
+  );
   if (!row) return null;
   const doc = row.doc;
-  const accountId =
-    row.side === "AR" ? row.doc.receivableAccountId : row.doc.payableAccountId;
-  const account = resolveAccountLabel(accountLookup, accountId);
-  const money = (n: number) =>
-    formatCurrency(n, ACCOUNTING_DISPLAY_CURRENCY);
+  const money = (n: number) => formatAccountingMoney(n, doc.currency);
   const installments: LedgerInstallment[] = doc.installments;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl rounded-xl">
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-xl">
         <DialogHeader>
           <DialogTitle>
             {row.side === "AR" ? "CxC" : "CxP"} {doc.number}
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
+          <ConversionError conversions={conversions} />
           <div className="grid grid-cols-2 gap-3 text-sm rounded-lg border border-border bg-muted/40 p-4">
             <div>
               <span className="text-xs uppercase text-muted-foreground">
@@ -337,16 +280,24 @@ function LedgerDetailDialog({
                 Cuenta contable
               </span>
               <p className="font-mono text-sm">
-                {account.code} — {account.name}
+                {formatAccountRef(doc.account)}
               </p>
             </div>
             <div>
               <span className="text-xs uppercase text-muted-foreground">
                 Total / Pagado
               </span>
-              <p className="font-bold">
-                {money(doc.totalAmount)} / {money(doc.paidAmount)}
-              </p>
+              <div className="flex flex-wrap gap-2 font-bold">
+                <span>
+                  {money(doc.totalAmount)}
+                  <ConvertedAmount result={conversions.get("total")} />
+                </span>
+                <span>/</span>
+                <span>
+                  {money(doc.paidAmount)}
+                  <ConvertedAmount result={conversions.get("paid")} />
+                </span>
+              </div>
             </div>
             <div>
               <span className="text-xs uppercase text-muted-foreground">
@@ -376,12 +327,14 @@ function LedgerDetailDialog({
                 {installments.map((inst) => (
                   <TableRow key={inst.id}>
                     <TableCell className="font-medium">{inst.number}</TableCell>
-                    <TableCell>{formatDate(inst.dueDate)}</TableCell>
+                    <TableCell>{formatAccountingDate(inst.dueDate)}</TableCell>
                     <TableCell className="text-right font-bold">
                       {money(inst.expectedAmount)}
+                      <ConvertedAmount result={conversions.get(`expected-${inst.id}`)} />
                     </TableCell>
                     <TableCell className="text-right font-bold">
                       {money(inst.paidAmount)}
+                      <ConvertedAmount result={conversions.get(`paid-${inst.id}`)} />
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge
@@ -396,6 +349,9 @@ function LedgerDetailDialog({
               </TableBody>
             </Table>
           </div>
+          {row.side === "AP" && canPayPayable(doc) ? (
+            <PayablePaymentForm key={doc.id} doc={doc} onPaid={() => onOpenChange(false)} />
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

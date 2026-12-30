@@ -4,102 +4,127 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Auth0Provider, useAuth0 } from "@auth0/auth0-react";
 import AuthAxiosProvider from "./components/AuthAxiosProvider";
 import ProtectedRoute from "./components/ProtectedRoute";
-import { Toaster } from "react-hot-toast";
+import { Toaster } from "./components/ui/toaster";
+import { ConfirmDialogHost } from "./components/ConfirmDialog";
 
 import { BrandLoader } from "./components/BrandLoader";
 import { useAuth } from "./hooks/useAuth";
 
-import Index from "./pages/Index";
-import Login from "./pages/Login";
-import Dashboard from "./pages/Dashboard";
-import Apps from "./pages/Apps";
-import AppPlaceholder from "./pages/AppPlaceholder";
-import Products from "./pages/Products";
-import CatalogPage from "./pages/catalog/CatalogPage";
-import CatalogDetailPage from "./pages/catalog/CatalogDetailPage";
-import Inventory from "./pages/Inventory";
-import Sales from "./pages/Sales";
-import SalesAppPage from "./pages/sales/SalesAppPage";
-import SalesQuotationDetailPage from "./pages/sales/SalesQuotationDetailPage";
-import SalesOrderDetailPage from "./pages/sales/SalesOrderDetailPage";
-import CrmOpportunitiesPage from "./pages/crm/CrmOpportunitiesPage";
-import CrmOpportunityDetailPage from "./pages/crm/CrmOpportunityDetailPage";
-import Reports from "./pages/Reports";
-import SalesReportPage from "./pages/reports/SalesReportPage";
-import StockReportPage from "./pages/reports/StockReportPage";
-import ArReportPage from "./pages/reports/ArReportPage";
-import MrpHub from "./pages/mrp/MrpHub";
-import BomListPage from "./pages/mrp/BomListPage";
-import MrpProjectionPage from "./pages/mrp/MrpProjectionPage";
-import ManufacturingOrdersPage from "./pages/mrp/ManufacturingOrdersPage";
-import Alerts from "./pages/Alerts";
-import Suppliers from "./pages/Suppliers";
-import NotFound from "./pages/NotFound";
 import Layout from "./components/layout/Layout";
-import Purchases from "./pages/Purchases";
-import ComprasHub from "./pages/ComprasHub";
-import PurchaseOrdersPage from "./pages/purchases/PurchaseOrdersPage";
-import PurchaseReceiptPage from "./pages/purchases/PurchaseReceiptPage";
-import PurchaseReceiptFinalizePage from "./pages/purchases/PurchaseReceiptFinalizePage";
-import PurchaseSettingsPage from "./pages/purchases/PurchaseSettingsPage";
-import RequirementsPage from "./pages/purchases/RequirementsPage";
-import BusinessUnitsPage from "./pages/purchases/BusinessUnitsPage";
-import PurchaseOrderPrintPage from "./pages/purchases/PurchaseOrderPrintPage";
-import QuotationCompare from "./pages/QuotationCompare";
-import Quotations from "./pages/Quotations";
-import Promotions from "./pages/Promotions";
-import Collections from "./pages/Collections";
-import Returns from "./pages/Returns";
-import ComplaintsPage from "./pages/complaints/ComplaintsPage";
-import ComplaintDetailPage from "./pages/complaints/ComplaintDetailPage";
-import ShippingGuides from "./pages/ShippingGuides";
-import Deliveries from "./pages/Deliveries";
-import CarriersPage from "./pages/dispatch/CarriersPage";
-import CarrierInboxPage from "./pages/dispatch/CarrierInboxPage";
-import NearbyCarriersPage from "./pages/dispatch/NearbyCarriersPage";
-import RealtimeLocation from "./pages/RealtimeLocation";
-import Users from "./pages/Users";
-import ClientsPage from "./pages/sales/ClientsPage";
-import ClientFormPage from "./pages/sales/ClientFormPage";
-import ClientSectorsPage from "./pages/sales/ClientSectorsPage";
-import ClientPriceListsPage from "./pages/sales/ClientPriceListsPage";
-import ProductionOrdersPage from "./pages/production/ProductionOrdersPage";
-import ProductionOrderFormPage from "./pages/production/ProductionOrderFormPage";
-import ProductionOrderDetailPage from "./pages/production/ProductionOrderDetailPage";
-import Partners from "./pages/Partners";
-import Brands from "./pages/Brands";
-import Categories from "./pages/Categories";
-import UOM from "./pages/UOM";
-import Attributes from "./pages/Attributes";
-import Taxes from "./pages/Taxes";
-import Announcements from "./pages/Announcements";
-import ContabilidadHub from "./pages/accounting/ContabilidadHub";
-import JournalEntriesPage from "./pages/accounting/JournalEntriesPage";
-import InvoicesPage from "./pages/accounting/InvoicesPage";
-import ArApPage from "./pages/accounting/ArApPage";
-import Audit from "./pages/Audit";
-import StoreSchedule from "./pages/StoreSchedule";
-import Warehouses from "./pages/Warehouses";
-import PaymentMethods from "./pages/PaymentMethods";
 
-import { QuotationReviewAdmin } from "./components/forms/QuotationReviewAdmin";
-import CollectionDetailPage from "./pages/CollectionDetailPage";
-import CreditDocuments from "./pages/CreditDocuments";
-import CreditDocumentDetail from "./pages/CreditDocumentDetail";
-import LegalEntities from "./pages/LegalEntities";
-import GlobalReturnsHistoryPage from "./pages/GlobalReturnsHistoryPage";
-import SaleReturnDetailPage from "./pages/SaleReturnDetailPage";
-import InventoryMovements from "./pages/InventoryMovements";
-import CashPage from "./pages/cash/CashPage";
-import PosPage from "./pages/pos/PosPage";
-import ProductAttributesPage from "./pages/ProductAttributesPage";
-import BulkAttributeManagerPage from "./pages/BulkAttributeManagerPage";
-import StockDashboard from "./pages/StockDashboard";
-import StockPickings from "./pages/StockPickings";
-import StockAdjustments from "./pages/StockAdjustments";
-import EmployeesPage from "./pages/hr/EmployeesPage";
-import ContractsPage from "./pages/hr/ContractsPage";
-import ContractDetailPage from "./pages/hr/ContractDetailPage";
+import { operationsRoutes } from "./routes/operationsRoutes";
+import { crmRoutes } from "./routes/crmRoutes";
+import { securityRoutes } from "./routes/securityRoutes";
+import { workspaceRoutes } from "./routes/workspaceRoutes";
+import { treasuryRoutes } from "./routes/treasuryRoutes";
+import { hrWorkforceRoutes } from "./routes/hrWorkforceRoutes";
+import { procurementRoutes } from "./routes/procurementRoutes";
+import { salesRoutes } from "./routes/salesRoutes";
+import { inventoryRoutes } from "./routes/inventoryRoutes";
+import { accountingRoutes } from "./routes/accountingRoutes";
+import { catalogRoutes } from "./routes/catalogRoutes";
+import { branchRoutes } from "./routes/branchRoutes";
+import { lazyPage } from "./components/RouteBoundary";
+
+const Index = lazyPage(() => import("./pages/Index"));
+const Login = lazyPage(() => import("./pages/Login"));
+const Dashboard = lazyPage(() => import("./pages/Dashboard"));
+const Apps = lazyPage(() => import("./pages/Apps"));
+const AppPlaceholder = lazyPage(() => import("./pages/AppPlaceholder"));
+const Products = lazyPage(() => import("./pages/Products"));
+const CatalogPage = lazyPage(() => import("./pages/catalog/CatalogPage"));
+const CatalogDetailPage = lazyPage(() => import("./pages/catalog/CatalogDetailPage"));
+const Inventory = lazyPage(() => import("./pages/Inventory"));
+const Sales = lazyPage(() => import("./pages/Sales"));
+const SalesAppPage = lazyPage(() => import("./pages/sales/SalesAppPage"));
+const SalesQuotationDetailPage = lazyPage(() => import("./pages/sales/SalesQuotationDetailPage"));
+const SalesOrderDetailPage = lazyPage(() => import("./pages/sales/SalesOrderDetailPage"));
+const CrmOpportunitiesPage = lazyPage(() => import("./pages/crm/CrmOpportunitiesPage"));
+const CrmOpportunityDetailPage = lazyPage(() => import("./pages/crm/CrmOpportunityDetailPage"));
+const Reports = lazyPage(() => import("./pages/Reports"));
+const SalesReportPage = lazyPage(() => import("./pages/reports/SalesReportPage"));
+const StockReportPage = lazyPage(() => import("./pages/reports/StockReportPage"));
+const ArReportPage = lazyPage(() => import("./pages/reports/ArReportPage"));
+const MrpHub = lazyPage(() => import("./pages/mrp/MrpHub"));
+const BomListPage = lazyPage(() => import("./pages/mrp/BomListPage"));
+const MrpProjectionPage = lazyPage(() => import("./pages/mrp/MrpProjectionPage"));
+const ManufacturingOrdersPage = lazyPage(() => import("./pages/mrp/ManufacturingOrdersPage"));
+const Alerts = lazyPage(() => import("./pages/Alerts"));
+const Suppliers = lazyPage(() => import("./pages/Suppliers"));
+const NotFound = lazyPage(() => import("./pages/NotFound"));
+const Purchases = lazyPage(() => import("./pages/Purchases"));
+const ComprasHub = lazyPage(() => import("./pages/ComprasHub"));
+const PurchaseOrdersPage = lazyPage(() => import("./pages/purchases/PurchaseOrdersPage"));
+const PurchaseReceiptPage = lazyPage(() => import("./pages/purchases/PurchaseReceiptPage"));
+const PurchaseReceiptFinalizePage = lazyPage(() => import("./pages/purchases/PurchaseReceiptFinalizePage"));
+const PurchaseSettingsPage = lazyPage(() => import("./pages/purchases/PurchaseSettingsPage"));
+const RequirementsPage = lazyPage(() => import("./pages/purchases/RequirementsPage"));
+const BusinessUnitsPage = lazyPage(() => import("./pages/purchases/BusinessUnitsPage"));
+const PurchaseOrderPrintPage = lazyPage(() => import("./pages/purchases/PurchaseOrderPrintPage"));
+const VendorBillsPage = lazyPage(() => import("./pages/purchases/VendorBillsPage"));
+const VendorReturnsPage = lazyPage(() => import("./pages/purchases/VendorReturnsPage"));
+const FrameworkAgreementsPage = lazyPage(() => import("./pages/purchases/FrameworkAgreementsPage"));
+const ReorderRulesPage = lazyPage(() => import("./pages/inventory/ReorderRulesPage"));
+const QuotationCompare = lazyPage(() => import("./pages/QuotationCompare"));
+const Quotations = lazyPage(() => import("./pages/Quotations"));
+const Promotions = lazyPage(() => import("./pages/Promotions"));
+const Collections = lazyPage(() => import("./pages/Collections"));
+const Returns = lazyPage(() => import("./pages/Returns"));
+const ComplaintsPage = lazyPage(() => import("./pages/complaints/ComplaintsPage"));
+const ComplaintDetailPage = lazyPage(() => import("./pages/complaints/ComplaintDetailPage"));
+const ShippingGuides = lazyPage(() => import("./pages/ShippingGuides"));
+const Deliveries = lazyPage(() => import("./pages/Deliveries"));
+const CarriersPage = lazyPage(() => import("./pages/dispatch/CarriersPage"));
+const CarrierInboxPage = lazyPage(() => import("./pages/dispatch/CarrierInboxPage"));
+const NearbyCarriersPage = lazyPage(() => import("./pages/dispatch/NearbyCarriersPage"));
+const RealtimeLocation = lazyPage(() => import("./pages/RealtimeLocation"));
+const Users = lazyPage(() => import("./pages/Users"));
+const ClientsPage = lazyPage(() => import("./pages/sales/ClientsPage"));
+const ClientFormPage = lazyPage(() => import("./pages/sales/ClientFormPage"));
+const ClientSectorsPage = lazyPage(() => import("./pages/sales/ClientSectorsPage"));
+const ClientPriceListsPage = lazyPage(() => import("./pages/sales/ClientPriceListsPage"));
+const ProductionOrdersPage = lazyPage(() => import("./pages/production/ProductionOrdersPage"));
+const ProductionOrderFormPage = lazyPage(() => import("./pages/production/ProductionOrderFormPage"));
+const ProductionOrderDetailPage = lazyPage(() => import("./pages/production/ProductionOrderDetailPage"));
+const Partners = lazyPage(() => import("./pages/Partners"));
+const Brands = lazyPage(() => import("./pages/Brands"));
+const Categories = lazyPage(() => import("./pages/Categories"));
+const UOM = lazyPage(() => import("./pages/UOM"));
+const Attributes = lazyPage(() => import("./pages/Attributes"));
+const Taxes = lazyPage(() => import("./pages/Taxes"));
+const Announcements = lazyPage(() => import("./pages/Announcements"));
+const ContabilidadHub = lazyPage(() => import("./pages/accounting/ContabilidadHub"));
+const JournalEntriesPage = lazyPage(() => import("./pages/accounting/JournalEntriesPage"));
+const InvoicesPage = lazyPage(() => import("./pages/accounting/InvoicesPage"));
+const ArApPage = lazyPage(() => import("./pages/accounting/ArApPage"));
+const Audit = lazyPage(() => import("./pages/Audit"));
+const StoreSchedule = lazyPage(() => import("./pages/StoreSchedule"));
+const Warehouses = lazyPage(() => import("./pages/Warehouses"));
+const PaymentMethods = lazyPage(() => import("./pages/PaymentMethods"));
+const CollectionDetailPage = lazyPage(() => import("./pages/CollectionDetailPage"));
+const CreditDocuments = lazyPage(() => import("./pages/CreditDocuments"));
+const CreditDocumentDetail = lazyPage(() => import("./pages/CreditDocumentDetail"));
+const LegalEntities = lazyPage(() => import("./pages/LegalEntities"));
+const GlobalReturnsHistoryPage = lazyPage(() => import("./pages/GlobalReturnsHistoryPage"));
+const SaleReturnDetailPage = lazyPage(() => import("./pages/SaleReturnDetailPage"));
+const InventoryMovements = lazyPage(() => import("./pages/InventoryMovements"));
+const CashPage = lazyPage(() => import("./pages/cash/CashPage"));
+const PosPage = lazyPage(() => import("./pages/pos/PosPage"));
+const ProductAttributesPage = lazyPage(() => import("./pages/ProductAttributesPage"));
+const BulkAttributeManagerPage = lazyPage(() => import("./pages/BulkAttributeManagerPage"));
+const StockDashboard = lazyPage(() => import("./pages/StockDashboard"));
+const StockPickings = lazyPage(() => import("./pages/StockPickings"));
+const StockAdjustments = lazyPage(() => import("./pages/StockAdjustments"));
+const EmployeesPage = lazyPage(() => import("./pages/hr/EmployeesPage"));
+const ContractsPage = lazyPage(() => import("./pages/hr/ContractsPage"));
+const ContractDetailPage = lazyPage(() => import("./pages/hr/ContractDetailPage"));
+const SuspensionsPage = lazyPage(() => import("./pages/hr/SuspensionsPage"));
+const VacationSalePage = lazyPage(() => import("./pages/hr/VacationSalePage"));
+const VacationRestPage = lazyPage(() => import("./pages/hr/VacationRestPage"));
+const LaborSuspensionPage = lazyPage(() => import("./pages/hr/LaborSuspensionPage"));
+const QuotationReviewAdmin = lazyPage(() =>
+  import("./components/forms/QuotationReviewAdmin").then((m) => ({ default: m.QuotationReviewAdmin })),
+);
 
 const queryClient = new QueryClient();
 
@@ -152,6 +177,9 @@ const AppContent = () => {
                 <Route path="/compras/configuracion" element={<PurchaseSettingsPage />} />
                 <Route path="/compras/requerimientos" element={<RequirementsPage />} />
                 <Route path="/compras/unidades-negocio" element={<BusinessUnitsPage />} />
+                <Route path="/compras/facturas-proveedor" element={<VendorBillsPage />} />
+                <Route path="/compras/devoluciones-proveedor" element={<VendorReturnsPage />} />
+                <Route path="/compras/acuerdos-marco" element={<FrameworkAgreementsPage />} />
                 <Route path="/purchases" element={<Purchases />} />
                 <Route path="/purchases/orders" element={<PurchaseOrdersPage />} />
                 <Route path="/purchases/orders/:orderId/print" element={<PurchaseOrderPrintPage />} />
@@ -203,6 +231,7 @@ const AppContent = () => {
                   <Route path="/inventory" element={<Inventory />} />
                   <Route path="/inventory/pickings" element={<StockPickings />} />
                   <Route path="/inventory/adjustments" element={<StockAdjustments />} />
+                  <Route path="/inventory/reorder-rules" element={<ReorderRulesPage />} />
                   <Route path="/mrp" element={<MrpHub />} />
                   <Route path="/mrp/recipes" element={<BomListPage />} />
                   <Route path="/mrp/boms" element={<Navigate to="/mrp/recipes" replace />} />
@@ -290,6 +319,16 @@ const AppContent = () => {
                   <Route path="/hr/employees" element={<EmployeesPage />} />
                   <Route path="/hr/contracts" element={<ContractsPage />} />
                   <Route path="/hr/contracts/:id" element={<ContractDetailPage />} />
+                  <Route path="/hr/suspensions" element={<SuspensionsPage />} />
+                  <Route path="/hr/suspensions/new" element={<LaborSuspensionPage />} />
+                  <Route
+                    path="/hr/suspensions/vacation-sale"
+                    element={<VacationSalePage />}
+                  />
+                  <Route
+                    path="/hr/suspensions/vacation-rest"
+                    element={<VacationRestPage />}
+                  />
                   <Route path="/attributes" element={<Attributes />} />
                   <Route path="/taxes" element={<Taxes />} />
                   <Route path="/payment-methods" element={<PaymentMethods />} />
@@ -309,6 +348,18 @@ const AppContent = () => {
                 <Route path="/dispatch/inbox" element={<CarrierInboxPage />} />
                 <Route path="/dispatch/nearby" element={<NearbyCarriersPage />} />
                 <Route path="/dispatch/carriers" element={<CarriersPage />} />
+                {operationsRoutes()}
+                {crmRoutes()}
+                {securityRoutes()}
+                {workspaceRoutes()}
+                {treasuryRoutes()}
+                {hrWorkforceRoutes()}
+                {procurementRoutes()}
+                {salesRoutes()}
+                {inventoryRoutes()}
+                {accountingRoutes()}
+                {catalogRoutes()}
+                {branchRoutes()}
               </Route>
 
               <Route path="/404" element={<NotFound />} />
@@ -345,7 +396,8 @@ const App = () => {
       cacheLocation="localstorage"
     >
       <AppContent />
-      <Toaster position="bottom-right" />
+      <Toaster />
+      <ConfirmDialogHost />
     </Auth0Provider>
   );
 };

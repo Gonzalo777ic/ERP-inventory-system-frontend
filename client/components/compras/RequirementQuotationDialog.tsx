@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
+import { readApiError } from "@/lib/apiError";
 import { createQuotation } from "@/api/services/quotation";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { getSuppliers } from "@/api/services/supplier";
 import { SearchableDropdown } from "@/components/ui/searchable-dropdown";
 import { Button } from "@/components/ui/button";
@@ -80,7 +82,7 @@ export function RequirementQuotationDialog({
       setNotes("");
     },
     onError: (error: unknown) => {
-      toast.error(error instanceof Error ? error.message : "No se pudo crear la cotización.");
+      toast.error(readApiError(error, "No se pudo crear la cotización."));
     },
   });
 
@@ -91,6 +93,14 @@ export function RequirementQuotationDialog({
           <DialogTitle>Cotización desde requerimiento #{requirementId}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
+          {suppliersQuery.isError ? (
+            <QueryErrorState
+              title="No se pudieron cargar los proveedores"
+              error={suppliersQuery.error}
+              retrying={suppliersQuery.isFetching}
+              onRetry={() => void suppliersQuery.refetch()}
+            />
+          ) : null}
           <div className="space-y-2">
             <Label>Empresa / proveedor</Label>
             <SearchableDropdown

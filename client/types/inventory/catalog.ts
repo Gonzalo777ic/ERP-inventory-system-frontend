@@ -1,8 +1,6 @@
-/**
- * Catalog DTOs for Admin ERP UI.
- * Aligns with inventory ProductView + Odoo-style type/variant fields
- * (prompts 23–30). Quantity / stock never appear here.
- */
+import type { AuditFields } from "@/types/audit";
+
+/** DTOs de lectura del catálogo (/catalog/browse). Sin cantidades de inventario. */
 
 export const CATALOG_CURRENCY = "PEN" as const;
 
@@ -12,7 +10,7 @@ export type CatalogCostingMethod = "STANDARD" | "AVERAGE";
 
 export type CatalogMoneyDto = {
   amount: number;
-  currency: typeof CATALOG_CURRENCY;
+  currency: string;
 };
 
 export type CatalogAttributeValueDto = {
@@ -52,25 +50,29 @@ export type CatalogProductDetailDto = CatalogProductSummaryDto & {
   costingMethod: CatalogCostingMethod;
   description: string | null;
   variants: CatalogVariantDto[];
-};
+} & AuditFields;
 
-/** Wire shape from GET /api/inventory/products (ProductResponse). */
-export type InventoryProductViewDto = {
+/** Respuesta de /catalog/product-masters y /inventory/products. */
+export type ProductMasterDto = AuditFields & {
   id: number;
   sku: string;
   name: string;
-  productType?: string;
+  productType: CatalogProductType;
+  barcode: string | null;
   brandId: number;
-  price?: number;
-  listPrice?: { amount?: number | string | null; currency?: string | null } | null;
-  minStockThreshold?: number;
   categoryId: number;
   unitOfMeasureId: number;
-  imageUrl?: string | null;
-  brandName?: string | null;
-  categoryName?: string | null;
-  unitOfMeasureName?: string | null;
-  supplierName?: string | null;
+  listPrice: CatalogMoneyDto;
+  minStockThreshold: number | null;
+  costingMethod: CatalogCostingMethod;
+  imageUrl: string | null;
+};
+
+export type CatalogVariantFilter = "ALL" | "WITH" | "WITHOUT";
+
+export type CatalogPageItemDto = ProductMasterDto & {
+  variantCount: number;
+  deletedAt: string | null;
 };
 
 export type CatalogListFilters = {
@@ -78,7 +80,7 @@ export type CatalogListFilters = {
   productType: CatalogProductType | "ALL";
   brandId: number | "ALL";
   categoryId: number | "ALL";
-  variants: "ALL" | "WITH" | "WITHOUT";
+  variants: CatalogVariantFilter;
   includeRetired: boolean;
 };
 

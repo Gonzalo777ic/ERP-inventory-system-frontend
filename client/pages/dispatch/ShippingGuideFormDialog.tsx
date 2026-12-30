@@ -1,7 +1,8 @@
+import { readApiError } from "@/lib/apiError";
 import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, Plus, Trash2 } from "lucide-react";
-import toast from "react-hot-toast";
+import { toast } from "@/hooks/use-toast";
 import { DispatchGuideService, dispatchQueryKeys } from "@/api/services/dispatchGuideService";
 import { Button } from "@/components/ui/button";
 import {
@@ -165,7 +166,7 @@ export function ShippingGuideFormDialog({
       if (mode === "draft") onSaveDraft(payload);
       else onIssue(payload);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Revise los datos de la guía.");
+      toast.error(readApiError(error, "Revise los datos de la guía."));
     }
   };
 

@@ -1,0 +1,14 @@
+---
+description: Trabajar en estático, sin navegador ni builds
+alwaysApply: true
+---
+
+# Trabajo estático
+
+No ejecutes el navegador ni herramientas de browser (navegar, snapshot, screenshot, click, CDP). No abras la app para comprobar una pantalla.
+
+No lances builds ni servidores: `npm run build`, `npm run dev`, `mvn package`, `mvn spring-boot:run`, `gradle build`, `vite build`, ni un contenedor para ver el sistema. El usuario compila y levanta el proyecto a mano.
+
+Resuelve en estático: lee el código, los tipos y la configuración, y corrige ahí. Si hace falta una comprobación de runtime, dilo en el resumen y deja el comando para que lo ejecute el usuario.
+
+Únicamente cuando yo te total libertad de uso de comandos puedes usarlos

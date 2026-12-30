@@ -1,5 +1,26 @@
 import type { Quotation, QuotationStatus } from "../types/inventory/quotations";
-import { CATALOG_CURRENCY } from "../types/inventory/catalog";
+import { PROCUREMENT_CURRENCY } from "../types/inventory/procurement";
+
+type MoneyWire = { amount: number; currency: string };
+
+/** Mirrors QuotationComparisonDtos.ComparisonResponse. */
+export type QuotationComparison = {
+  quotationIds: number[];
+  products: Array<{
+    productId: number | null;
+    productName: string | null;
+    offers: Array<{
+      quotationId: number;
+      supplierId: number;
+      supplierName: string | null;
+      quantity: number;
+      unitPrice: MoneyWire;
+    }>;
+    bestQuotationId: number | null;
+    bestSupplierId: number | null;
+    bestUnitPrice: MoneyWire | null;
+  }>;
+};
 
 /** Statuses that carry comparable supplier prices for RFQ lines. */
 export const COMPARABLE_QUOTATION_STATUSES: readonly QuotationStatus[] = [
@@ -8,13 +29,8 @@ export const COMPARABLE_QUOTATION_STATUSES: readonly QuotationStatus[] = [
   "APROBADO",
 ] as const;
 
-export type QuotedMoneyWire =
-  | number
-  | {
-      amount: number | string;
-      currency?: string;
-      currencyCode?: string;
-    };
+/** Minimum number of quotations required by the comparison endpoint. */
+export const MIN_COMPARE_QUOTATIONS = 2;
 
 export type CompareSupplierColumn = {
   quotationId: number;
@@ -23,20 +39,16 @@ export type CompareSupplierColumn = {
   status: QuotationStatus;
   requestDate: string;
   expirationDate?: string;
-  totalEstimated: number | null;
+  totalEstimated: number;
   currency: string;
 };
 
 export type CompareCell = {
   quotationId: number;
   supplierId: number;
-  detailId: number;
   quantity: number;
   unitPrice: number;
   currency: string;
-  lineTotal: number;
-  productName: string;
-  skuSuggestion?: string;
 };
 
 export type CompareProductRow = {
@@ -52,35 +64,7 @@ export type CompareProductRow = {
 export type QuotationCompareMatrix = {
   columns: CompareSupplierColumn[];
   rows: CompareProductRow[];
-  currency: string;
 };
-
-function readAmount(value: QuotedMoneyWire | null | undefined): number | null {
-  if (value == null) return null;
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  const raw = value.amount;
-  const amount = typeof raw === "string" ? Number(raw) : raw;
-  return Number.isFinite(amount) ? amount : null;
-}
-
-function readCurrency(value: QuotedMoneyWire | null | undefined): string {
-  if (value != null && typeof value === "object") {
-    const code = value.currency ?? value.currencyCode;
-    if (code && code.trim() !== "") return code.trim().toUpperCase();
-  }
-  return CATALOG_CURRENCY;
-}
-
-function productKey(detail: Quotation["details"][number]): string {
-  if (detail.product?.id != null) {
-    return `product:${detail.product.id}`;
-  }
-  const sku = (detail.skuSuggestion ?? "").trim().toLowerCase();
-  if (sku) return `sku:${sku}`;
-  return `name:${detail.productName.trim().toLowerCase()}`;
-}
 
 export function isComparableStatus(status: QuotationStatus): boolean {
   return COMPARABLE_QUOTATION_STATUSES.includes(status);
@@ -92,85 +76,58 @@ export function filterComparableQuotations(
   return quotations.filter((q) => isComparableStatus(q.status));
 }
 
-/**
- * Builds a product × supplier matrix from RFQ quotations.
- * Line totals use quoted unit price × quantity as returned by the RFQ;
- * the UI does not invent discounts or taxes.
- */
+/** Lays out the server comparison as a product × supplier matrix. */
 export function buildQuotationCompareMatrix(
   quotations: Quotation[],
+  comparison: QuotationComparison | undefined,
 ): QuotationCompareMatrix {
-  const columns: CompareSupplierColumn[] = quotations.map((q) => {
-    const firstPrice = q.details[0]?.quotedPrice as QuotedMoneyWire | undefined;
-    return {
+  if (!comparison) return { columns: [], rows: [] };
+
+  const included = new Set(comparison.quotationIds);
+  const columns: CompareSupplierColumn[] = quotations
+    .filter((q) => included.has(q.id))
+    .map((q) => ({
       quotationId: q.id,
       supplierId: q.supplier.id,
       supplierName: q.supplier.name,
       status: q.status,
       requestDate: q.requestDate,
       expirationDate: q.expirationDate,
-      totalEstimated:
-        typeof q.totalEstimated === "number" && Number.isFinite(q.totalEstimated)
-          ? q.totalEstimated
-          : null,
-      currency: readCurrency(firstPrice),
+      totalEstimated: q.totalEstimated,
+      currency: q.currency ?? PROCUREMENT_CURRENCY,
+    }));
+
+  const rows = comparison.products.map((product, index): CompareProductRow => {
+    const cellsByQuotationId: Record<number, CompareCell> = {};
+    for (const offer of product.offers) {
+      // Offers arrive ranked by price; keep the first one per quotation.
+      if (cellsByQuotationId[offer.quotationId]) continue;
+      cellsByQuotationId[offer.quotationId] = {
+        quotationId: offer.quotationId,
+        supplierId: offer.supplierId,
+        quantity: offer.quantity,
+        unitPrice: offer.unitPrice.amount,
+        currency: offer.unitPrice.currency,
+      };
+    }
+    const sku =
+      product.productId == null
+        ? null
+        : quotations
+            .flatMap((q) => q.details)
+            .find((d) => d.product?.id === product.productId && d.skuSuggestion)
+            ?.skuSuggestion ?? null;
+    return {
+      key: product.productId != null ? `product:${product.productId}` : `line:${index}`,
+      productId: product.productId,
+      productName: product.productName ?? "",
+      sku,
+      cellsByQuotationId,
+      bestUnitPrice: product.bestUnitPrice?.amount ?? null,
+      bestQuotationIds: product.bestQuotationId != null ? [product.bestQuotationId] : [],
     };
   });
 
-  const rowMap = new Map<string, CompareProductRow>();
-
-  for (const quotation of quotations) {
-    for (const detail of quotation.details) {
-      const key = productKey(detail);
-      const unitPrice = readAmount(detail.quotedPrice as QuotedMoneyWire);
-      if (unitPrice == null) continue;
-
-      const currency = readCurrency(detail.quotedPrice as QuotedMoneyWire);
-      let row = rowMap.get(key);
-      if (!row) {
-        row = {
-          key,
-          productId: detail.product?.id ?? null,
-          productName: detail.product?.name ?? detail.productName,
-          sku: detail.product?.sku ?? detail.skuSuggestion ?? null,
-          cellsByQuotationId: {},
-          bestUnitPrice: null,
-          bestQuotationIds: [],
-        };
-        rowMap.set(key, row);
-      }
-
-      row.cellsByQuotationId[quotation.id] = {
-        quotationId: quotation.id,
-        supplierId: quotation.supplier.id,
-        detailId: detail.id,
-        quantity: detail.quantity,
-        unitPrice,
-        currency,
-        lineTotal: unitPrice * detail.quantity,
-        productName: detail.productName,
-        skuSuggestion: detail.skuSuggestion,
-      };
-    }
-  }
-
-  const rows = Array.from(rowMap.values()).map((row) => {
-    const prices = Object.values(row.cellsByQuotationId).map((c) => c.unitPrice);
-    const bestUnitPrice = prices.length > 0 ? Math.min(...prices) : null;
-    const bestQuotationIds =
-      bestUnitPrice == null
-        ? []
-        : Object.values(row.cellsByQuotationId)
-            .filter((c) => c.unitPrice === bestUnitPrice)
-            .map((c) => c.quotationId);
-    return { ...row, bestUnitPrice, bestQuotationIds };
-  });
-
   rows.sort((a, b) => a.productName.localeCompare(b.productName, "es"));
-
-  return {
-    columns,
-    rows,
-    currency: columns[0]?.currency ?? CATALOG_CURRENCY,
-  };
+  return { columns, rows };
 }

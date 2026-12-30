@@ -206,7 +206,7 @@ const CategoryTreeViewer: React.FC<CategoryTreeProps> = ({ treeData, onSave }) =
 
 
   const handleNodeDragStop = useCallback(
-    (_event: any, node: any) => {
+    (_event: React.MouseEvent, node: Node) => {
 
       const dropTarget = nodes.find((n) => {
         const threshold = 50;
@@ -304,7 +304,6 @@ const CategoryTreeViewer: React.FC<CategoryTreeProps> = ({ treeData, onSave }) =
   const handleSave = useCallback(() => {
     const changes = computeChanges();
     if (changes.length === 0) {
-      console.log("No hay cambios que guardar");
       return;
     }
     onSave(changes);

@@ -1,12 +1,16 @@
+import { CollaborationPanel } from "@/components/collaboration/CollaborationPanel";
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Eye, FileText, Loader2, Search } from "lucide-react";
 import { AccountingService } from "@/api/services/accountingService";
-import { ContabilidadSubNav } from "@/components/accounting/ContabilidadSubNav";
+import { AccountingErrorState } from "@/components/accounting/AccountingErrorState";
 import {
-  buildAccountLookup,
-  resolveAccountLabel,
-} from "@/components/accounting/accountLookup";
+  combinedQueryError,
+  formatAccountRef,
+  formatAccountingDate,
+  formatAccountingMoney,
+} from "@/components/accounting/accountingFormat";
+import { ContabilidadSubNav } from "@/components/accounting/ContabilidadSubNav";
+import { useAccountingQuery } from "@/components/accounting/useAccountingCompany";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,11 +40,9 @@ import {
   INVOICE_STATUS_BADGE,
   INVOICE_STATUS_LABELS,
 } from "@/data/accountingLabels";
-import { formatCurrency, formatDate } from "@/utils/format";
-import {
-  ACCOUNTING_DISPLAY_CURRENCY,
-  type AccountingInvoice,
-  type AccountingInvoiceKind,
+import type {
+  AccountingInvoice,
+  AccountingInvoiceKind,
 } from "@/types/accounting";
 
 const ALL_KINDS = "ALL";
@@ -50,25 +52,9 @@ export default function InvoicesPage() {
   const [kindFilter, setKindFilter] = useState<string>(ALL_KINDS);
   const [selected, setSelected] = useState<AccountingInvoice | null>(null);
 
-  const accountsQuery = useQuery({
-    queryKey: ["accounting-accounts"],
-    queryFn: () => AccountingService.listAccounts(),
-  });
+  const journalsQuery = useAccountingQuery(["accounting-journals"], AccountingService.listJournals);
 
-  const journalsQuery = useQuery({
-    queryKey: ["accounting-journals"],
-    queryFn: () => AccountingService.listJournals(),
-  });
-
-  const invoicesQuery = useQuery({
-    queryKey: ["accounting-invoices"],
-    queryFn: () => AccountingService.listInvoices(),
-  });
-
-  const accountLookup = useMemo(
-    () => buildAccountLookup(accountsQuery.data ?? []),
-    [accountsQuery.data],
-  );
+  const invoicesQuery = useAccountingQuery(["accounting-invoices"], AccountingService.listInvoices);
 
   const journals = journalsQuery.data ?? [];
   const invoices = useMemo(() => {
@@ -89,13 +75,8 @@ export default function InvoicesPage() {
     });
   }, [invoicesQuery.data, searchTerm, kindFilter]);
 
-  const money = (n: number) =>
-    formatCurrency(n, ACCOUNTING_DISPLAY_CURRENCY);
-
-  const isLoading =
-    accountsQuery.isLoading ||
-    journalsQuery.isLoading ||
-    invoicesQuery.isLoading;
+  const isLoading = journalsQuery.isLoading || invoicesQuery.isLoading;
+  const loadError = combinedQueryError([invoicesQuery, journalsQuery]);
 
   return (
     <div className="p-6 space-y-6">
@@ -106,9 +87,7 @@ export default function InvoicesPage() {
             <h1 className="text-3xl font-bold">Facturas</h1>
           </div>
           <p className="text-sm text-muted-foreground">
-            Documentos cliente/proveedor. Cuentas de línea desde el plan
-            cargado.
-            {AccountingService.isMockMode() ? " (demo local)" : null}
+            Facturas de clientes y proveedores con su asiento asociado.
           </p>
         </div>
 
@@ -151,10 +130,11 @@ export default function InvoicesPage() {
               Cargando facturas…
             </span>
           </div>
-        ) : invoicesQuery.isError ? (
-          <p className="text-center py-10 text-destructive">
-            No se pudieron cargar las facturas.
-          </p>
+        ) : loadError ? (
+          <AccountingErrorState
+            title="No se pudieron cargar las facturas."
+            {...loadError}
+          />
         ) : invoices.length === 0 ? (
           <p className="text-center py-10 text-muted-foreground">
             No hay facturas para los filtros actuales.
@@ -196,13 +176,13 @@ export default function InvoicesPage() {
                         {inv.partnerDocument}
                       </span>
                     </TableCell>
-                    <TableCell>{formatDate(inv.issueDate)}</TableCell>
-                    <TableCell>{formatDate(inv.dueDate)}</TableCell>
+                    <TableCell>{formatAccountingDate(inv.issueDate)}</TableCell>
+                    <TableCell>{formatAccountingDate(inv.dueDate)}</TableCell>
                     <TableCell className="text-sm">
-                      {journal ? journal.code : `#{inv.journalId}`}
+                      {journal ? journal.code : inv.journalId != null ? `#${inv.journalId}` : "—"}
                     </TableCell>
-                    <TableCell className="text-right font-bold">
-                      {money(inv.total)}
+                    <TableCell className="text-right font-bold tabular-nums">
+                      {formatAccountingMoney(inv.total, inv.currency)}
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge
@@ -239,7 +219,6 @@ export default function InvoicesPage() {
             ? journals.find((j) => j.id === selected.journalId)?.name ?? null
             : null
         }
-        accountLookup={accountLookup}
       />
     </div>
   );
@@ -250,22 +229,18 @@ function InvoiceDetailDialog({
   onOpenChange,
   invoice,
   journalLabel,
-  accountLookup,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   invoice: AccountingInvoice | null;
   journalLabel: string | null;
-  accountLookup: ReturnType<typeof buildAccountLookup>;
 }) {
   if (!invoice) return null;
-  const money = (n: number) =>
-    formatCurrency(n, ACCOUNTING_DISPLAY_CURRENCY);
-  const balance = Math.max(0, invoice.total - invoice.paidAmount);
+  const money = (n: number) => formatAccountingMoney(n, invoice.currency);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl rounded-xl">
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileText className="h-5 w-5" />
@@ -297,7 +272,10 @@ function InvoiceDetailDialog({
               <span className="text-xs uppercase text-muted-foreground">
                 Diario
               </span>
-              <p>{journalLabel ?? `Diario #${invoice.journalId}`}</p>
+              <p>
+                {journalLabel ??
+                  (invoice.journalId != null ? `Diario #${invoice.journalId}` : "—")}
+              </p>
             </div>
             <div>
               <span className="text-xs uppercase text-muted-foreground">
@@ -321,7 +299,7 @@ function InvoiceDetailDialog({
               <span className="text-xs uppercase text-muted-foreground">
                 Saldo
               </span>
-              <p className="font-bold">{money(balance)}</p>
+              <p className="font-bold">{money(invoice.balance)}</p>
             </div>
           </div>
 
@@ -331,32 +309,27 @@ function InvoiceDetailDialog({
                 <TableRow className="bg-muted/50">
                   <TableHead>Descripción</TableHead>
                   <TableHead>Cuenta</TableHead>
-                  <TableHead className="text-right">Total línea</TableHead>
+                  <TableHead className="text-right">Importe</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {invoice.lines.map((line) => {
-                  const account = resolveAccountLabel(
-                    accountLookup,
-                    line.accountId,
-                  );
-                  return (
-                    <TableRow key={line.id}>
-                      <TableCell className="font-medium">
-                        {line.description}
-                      </TableCell>
-                      <TableCell className="font-mono text-sm">
-                        {account.code} — {account.name}
-                      </TableCell>
-                      <TableCell className="text-right font-bold">
-                        {money(line.lineTotal)}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                {invoice.lines.map((line) => (
+                  <TableRow key={line.key}>
+                    <TableCell className="font-medium">
+                      {line.description}
+                    </TableCell>
+                    <TableCell className="font-mono text-sm">
+                      {formatAccountRef(line.account)}
+                    </TableCell>
+                    <TableCell className="text-right font-bold tabular-nums">
+                      {money(line.amount)}
+                    </TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
           </div>
+          <CollaborationPanel source="commercial" entityType="INVOICE" entityId={invoice.id} />
         </div>
       </DialogContent>
     </Dialog>

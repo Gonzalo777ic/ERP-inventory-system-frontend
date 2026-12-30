@@ -30,8 +30,9 @@ export const CreditDocumentService = {
     return response.data;
   },
 
-  delete: async (id: number): Promise<void> => {
-    await httpStore.delete(`${creditDocumentsUrl()}/${id}`);
+  cancel: async (id: number): Promise<CreditDocument> => {
+    const response = await httpStore.post<CreditDocument>(`${creditDocumentsUrl()}/${id}/cancel`);
+    return response.data;
   },
 
   downloadPdf: async (id: number): Promise<Blob> => {
